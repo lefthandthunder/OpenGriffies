@@ -1,0 +1,11 @@
+name = "sniffies-ai-responder"
+main = "src/index.ts"
+compatibility_date = "2026-10-01"
+# Set account_id to your own Cloudflare account ID before deploy.
+account_id = ""
+
+[vars]
+MODEL = "@cf/meta/llama-3.1-8b-instruct-fast"
+
+[ai]
+binding = "AI"

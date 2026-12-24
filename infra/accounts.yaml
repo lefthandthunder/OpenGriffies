@@ -1,0 +1,142 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: chillboyzclub member accounts - Cognito user pool and a public desktop app client.
+
+Parameters:
+  MailDomain:
+    Type: String
+    Default: chillboyzclub.website
+    Description: Domain that member emails are sent from.
+  SendFromDomain:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Set to true once the SES domain shows as verified, to send from accounts@ instead of Cognito's default sender.
+  PoolName:
+    Type: String
+    Default: chillboyzclub-members
+    Description: Name of the Cognito user pool that holds member accounts.
+
+Conditions:
+  UseOwnSender: !Equals [!Ref SendFromDomain, "true"]
+
+Resources:
+  MailIdentity:
+    Type: AWS::SES::EmailIdentity
+    DeletionPolicy: Retain
+    Properties:
+      EmailIdentity: !Ref MailDomain
+      DkimAttributes:
+        SigningEnabled: true
+      DkimSigningAttributes:
+        NextSigningKeyLength: RSA_2048_BIT
+      MailFromAttributes:
+        MailFromDomain: !Sub mail.${MailDomain}
+        BehaviorOnMxFailure: USE_DEFAULT_VALUE
+
+  MemberPool:
+    Type: AWS::Cognito::UserPool
+    # Keep member accounts if the stack is ever deleted or the pool replaced.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: !Ref PoolName
+      DeletionProtection: ACTIVE
+      UsernameAttributes:
+        - email
+      UsernameConfiguration:
+        CaseSensitive: false
+      AutoVerifiedAttributes:
+        - email
+      Schema:
+        - Name: email
+          AttributeDataType: String
+          Required: true
+          Mutable: true
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 10
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireUppercase: false
+          RequireSymbols: false
+          TemporaryPasswordValidityDays: 7
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: false
+      VerificationMessageTemplate:
+        DefaultEmailOption: CONFIRM_WITH_CODE
+        EmailSubject: Your chillboyzclub code
+        EmailMessage: '<div style="background:#101114;padding:32px 16px;font-family:Inter,Helvetica,Arial,sans-serif;color:#F2F0EA"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;margin:0 auto;background:#16181C;border:1px solid #2A2D34;border-radius:20px"><tr><td style="padding:32px 32px 8px"><span style="display:inline-block;width:36px;height:36px;border-radius:10px;background:#C6F26B;vertical-align:middle"></span><span style="font-size:22px;font-weight:800;letter-spacing:-0.5px;vertical-align:middle;margin-left:10px;color:#F2F0EA">chillboyz<span style="color:#C6F26B">club</span></span></td></tr><tr><td style="padding:16px 32px 0"><h1 style="margin:0;font-size:24px;line-height:1.3;color:#F2F0EA">Confirm your email</h1><p style="margin:10px 0 0;font-size:15px;line-height:1.5;color:#A3A6AE">Enter this code on the chillboyzclub sign-up page to finish creating your account.</p></td></tr><tr><td style="padding:24px 32px"><div style="background:#1B1D22;border:1px solid #2A2D34;border-radius:14px;padding:18px;text-align:center;font-size:34px;font-weight:800;letter-spacing:10px;color:#C6F26B">{####}</div></td></tr><tr><td style="padding:0 32px 32px"><p style="margin:0;font-size:13px;line-height:1.5;color:#A3A6AE">The code expires in 24 hours. If you didn''t sign up for chillboyzclub, you can ignore this email.</p></td></tr></table><p style="max-width:480px;margin:16px auto 0;text-align:center;font-size:12px;color:#6F737C">chillboyzclub is unofficial and not affiliated with Sniffies or Grindr.</p></div>'
+      EmailConfiguration: !If
+        - UseOwnSender
+        - EmailSendingAccount: DEVELOPER
+          SourceArn: !Sub arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/${MailDomain}
+          From: !Sub chillboyzclub <accounts@${MailDomain}>
+          ReplyToEmailAddress: !Sub accounts@${MailDomain}
+        - EmailSendingAccount: COGNITO_DEFAULT
+      UserPoolTags:
+        project: chillboyzclub
+
+  # Members in this group have chillboyzclub paid. Billing adds and removes them;
+  # scripts/grant_paid.sh does it by hand.
+  PaidGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      UserPoolId: !Ref MemberPool
+      GroupName: paid
+      Description: chillboyzclub paid members (monthly or lifetime)
+
+  # 1-week trial (card on file): paid features, but AI Reply stays at the free daily allowance.
+  # Billing adds members when the trial starts and removes them when it ends or converts.
+  TrialGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      UserPoolId: !Ref MemberPool
+      GroupName: trial
+      Description: chillboyzclub 1-week trial members
+
+  DesktopClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref MemberPool
+      ClientName: chillboyzclub-desktop
+      # Public client: the desktop app can't keep a secret.
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      RefreshTokenValidity: 30
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+      ReadAttributes:
+        - email
+        - email_verified
+      WriteAttributes:
+        - email
+
+Outputs:
+  DkimRecords:
+    Description: Add these three CNAME records in DNS (name then value), then set SendFromDomain to true.
+    Value: !Join
+      - " | "
+      - - !Sub "${MailIdentity.DkimDNSTokenName1} -> ${MailIdentity.DkimDNSTokenValue1}"
+        - !Sub "${MailIdentity.DkimDNSTokenName2} -> ${MailIdentity.DkimDNSTokenValue2}"
+        - !Sub "${MailIdentity.DkimDNSTokenName3} -> ${MailIdentity.DkimDNSTokenValue3}"
+  Region:
+    Description: Region the user pool lives in. Goes in local-config.json as accountsRegion.
+    Value: !Ref AWS::Region
+  UserPoolId:
+    Description: User pool ID, for counting members and disabling accounts.
+    Value: !Ref MemberPool
+  ClientId:
+    Description: Desktop app client ID. Goes in local-config.json as accountsClientId.
+    Value: !Ref DesktopClient

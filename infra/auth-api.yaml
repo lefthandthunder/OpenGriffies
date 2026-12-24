@@ -1,0 +1,523 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: chillboyzclub API - web sign-in plus AI replies for members, behind one API Gateway HTTP API.
+
+Parameters:
+  UserPoolId:
+    Type: String
+    Description: Cognito user pool that holds chillboyzclub member accounts.
+  ClientId:
+    Type: String
+    Description: Public Cognito app client used by the website.
+  SessionSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+    Description: HMAC key for the signed session cookie.
+  AllowedOrigins:
+    Type: CommaDelimitedList
+    Default: https://chillboyzclub.website,https://www.chillboyzclub.website
+    Description: Browser origins allowed to call the API with cookies.
+  DesktopClientId:
+    Type: String
+    Description: Cognito app client the desktop app signs in with. ID tokens from it may call the AI route.
+  AiModelId:
+    Type: String
+    Default: us.anthropic.claude-haiku-5-5
+    Description: Bedrock model or inference profile used for AI replies.
+  AiDailyCap:
+    Type: Number
+    Default: 300
+    MinValue: 0
+    Description: AI replies per paid member per day. Set to 0 to switch AI replies off for everyone.
+  AiTrialDailyCap:
+    Type: Number
+    Default: 15
+    MinValue: 0
+    Description: AI replies per day for members on the 1-week trial.
+  TrialCheckoutUrl:
+    Type: String
+    Default: ""
+    Description: Lemon Squeezy buy link for the monthly plan WITH the 7-day free trial. Empty keeps checkout closed.
+  MonthlyCheckoutUrl:
+    Type: String
+    Default: ""
+    Description: Lemon Squeezy buy link for the monthly plan without a trial (for members who already had one).
+  LifetimeCheckoutUrl:
+    Type: String
+    Default: ""
+    Description: Lemon Squeezy buy link for the one-time lifetime plan.
+  AiIntroDailyCap:
+    Type: Number
+    Default: 10
+    MinValue: 0
+    Description: AI replies per day during a new member's intro period.
+  IntroHours:
+    Type: Number
+    Default: 24
+    MinValue: 0
+    Description: Hours after sign-up that a new member gets the paid features (no extra accounts).
+  CryptoAddresses:
+    Type: String
+    Default: "[]"
+    Description: 'JSON list shown on the upgrade screen, e.g. [{"coin":"USDC","network":"Solana","address":"..."}].'
+  OwnerEmail:
+    Type: String
+    Default: owner@example.com
+    Description: chillboyzclub account that receives members' private messages and moderates the group chat.
+  AiFreeDailyCap:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    Description: AI replies per day for members with no trial or plan. 0 means none.
+
+Resources:
+  AuthFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: cognito-member-accounts
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - cognito-idp:SignUp
+                  - cognito-idp:ConfirmSignUp
+                  - cognito-idp:ResendConfirmationCode
+                  - cognito-idp:InitiateAuth
+                  - cognito-idp:RevokeToken
+                Resource: !Sub arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${UserPoolId}
+
+  AuthFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: chillboyzclub-auth
+      Runtime: python3.12
+      Handler: handler.handler
+      Code: ./auth-api
+      MemorySize: 256
+      Timeout: 15
+      Role: !GetAtt AuthFunctionRole.Arn
+      Environment:
+        Variables:
+          USER_POOL_ID: !Ref UserPoolId
+          CLIENT_ID: !Ref ClientId
+          SESSION_SECRET: !Ref SessionSecret
+          ALLOWED_ORIGINS: !Join [",", !Ref AllowedOrigins]
+          REGION: !Ref AWS::Region
+
+  HttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: chillboyzclub-auth
+      ProtocolType: HTTP
+
+  HttpApiIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AuthFunction.Arn}/invocations
+      PayloadFormatVersion: "2.0"
+
+  HttpApiRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: $default
+      Target: !Sub integrations/${HttpApiIntegration}
+
+  HttpApiStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref HttpApi
+      StageName: $default
+      AutoDeploy: true
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+
+  AuthFunctionPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AuthFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*
+
+  # ----- AI replies for paid members -----
+  AiUsageTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: chillboyzclub-ai-usage
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: member
+          AttributeType: S
+        - AttributeName: day
+          AttributeType: S
+      KeySchema:
+        - AttributeName: member
+          KeyType: HASH
+        - AttributeName: day
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+  AiFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: ai-replies
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                Resource:
+                  - !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${AiModelId}
+                  - arn:aws:bedrock:*::foundation-model/*
+              - Effect: Allow
+                Action:
+                  - dynamodb:UpdateItem
+                Resource: !GetAtt AiUsageTable.Arn
+              - Effect: Allow
+                Action:
+                  - cognito-idp:AdminGetUser
+                Resource: !Sub arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${UserPoolId}
+
+  AiFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: chillboyzclub-ai-reply
+      Runtime: python3.12
+      Handler: handler.handler
+      Code: ./ai-reply
+      MemorySize: 256
+      Timeout: 40
+      Role: !GetAtt AiFunctionRole.Arn
+      Environment:
+        Variables:
+          MODEL_ID: !Ref AiModelId
+          USAGE_TABLE: !Ref AiUsageTable
+          DAILY_CAP: !Ref AiDailyCap
+          FREE_DAILY_CAP: !Ref AiFreeDailyCap
+          TRIAL_DAILY_CAP: !Ref AiTrialDailyCap
+          TRIAL_GROUP: trial
+          INTRO_DAILY_CAP: !Ref AiIntroDailyCap
+          INTRO_HOURS: !Ref IntroHours
+          USER_POOL_ID: !Ref UserPoolId
+          PAID_GROUP: paid
+          REGION: !Ref AWS::Region
+
+  MemberAuthorizer:
+    Type: AWS::ApiGatewayV2::Authorizer
+    Properties:
+      ApiId: !Ref HttpApi
+      Name: chillboyzclub-members
+      AuthorizerType: JWT
+      IdentitySource:
+        - $request.header.Authorization
+      JwtConfiguration:
+        Issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPoolId}
+        Audience:
+          - !Ref DesktopClientId
+
+  AiIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AiFunction.Arn}/invocations
+      PayloadFormatVersion: "2.0"
+
+  AiRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: POST /api/ai/reply
+      AuthorizationType: JWT
+      AuthorizerId: !Ref MemberAuthorizer
+      Target: !Sub integrations/${AiIntegration}
+
+  AiFunctionPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AiFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*/*/api/ai/reply
+
+  # ----- Billing (Lemon Squeezy) -----
+  BillingKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: Encrypts the chillboyzclub Lemon Squeezy webhook signing secret
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AccountAdmin
+            Effect: Allow
+            Principal:
+              AWS: !Sub arn:aws:iam::${AWS::AccountId}:root
+            Action: kms:*
+            Resource: "*"
+          - Sid: SecretsManagerUse
+            Effect: Allow
+            Principal:
+              AWS: !GetAtt BillingFunctionRole.Arn
+            Action:
+              - kms:Decrypt
+            Resource: "*"
+            Condition:
+              StringEquals:
+                kms:ViaService: !Sub secretsmanager.${AWS::Region}.amazonaws.com
+
+  WebhookSigningSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: chillboyzclub/lemonsqueezy-webhook-secret
+      Description: Paste this value into the Lemon Squeezy webhook's Signing secret field.
+      KmsKeyId: !Ref BillingKey
+      GenerateSecretString:
+        PasswordLength: 40
+        ExcludePunctuation: true
+
+  BillingTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: chillboyzclub-billing
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      AttributeDefinitions:
+        - AttributeName: member
+          AttributeType: S
+      KeySchema:
+        - AttributeName: member
+          KeyType: HASH
+
+  BillingFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: billing
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - cognito-idp:ListUsers
+                  - cognito-idp:AdminGetUser
+                  - cognito-idp:AdminListGroupsForUser
+                  - cognito-idp:AdminAddUserToGroup
+                  - cognito-idp:AdminRemoveUserFromGroup
+                Resource: !Sub arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${UserPoolId}
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:UpdateItem
+                Resource: !GetAtt BillingTable.Arn
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Sub arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:chillboyzclub/lemonsqueezy-webhook-secret-*
+
+  BillingFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: chillboyzclub-billing
+      Runtime: python3.12
+      Handler: handler.handler
+      Code: ./billing
+      MemorySize: 256
+      Timeout: 20
+      Role: !GetAtt BillingFunctionRole.Arn
+      Environment:
+        Variables:
+          USER_POOL_ID: !Ref UserPoolId
+          BILLING_TABLE: !Ref BillingTable
+          SIGNING_SECRET_ID: !Ref WebhookSigningSecret
+          TRIAL_CHECKOUT_URL: !Ref TrialCheckoutUrl
+          MONTHLY_CHECKOUT_URL: !Ref MonthlyCheckoutUrl
+          LIFETIME_CHECKOUT_URL: !Ref LifetimeCheckoutUrl
+          CRYPTO_ADDRESSES: !Ref CryptoAddresses
+          INTRO_HOURS: !Ref IntroHours
+          REGION: !Ref AWS::Region
+
+  BillingIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${BillingFunction.Arn}/invocations
+      PayloadFormatVersion: "2.0"
+
+  BillingWebhookRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: POST /api/billing/webhook
+      Target: !Sub integrations/${BillingIntegration}
+
+  BillingCheckoutRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: GET /api/billing/checkout
+      AuthorizationType: JWT
+      AuthorizerId: !Ref MemberAuthorizer
+      Target: !Sub integrations/${BillingIntegration}
+
+  BillingStatusRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: GET /api/billing/status
+      AuthorizationType: JWT
+      AuthorizerId: !Ref MemberAuthorizer
+      Target: !Sub integrations/${BillingIntegration}
+
+  BillingFunctionPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref BillingFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*/*/api/billing/*
+
+  # ----- Members' chat (group room + private messages with the owner) -----
+  ChatTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: chillboyzclub-chat
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      AttributeDefinitions:
+        - AttributeName: room
+          AttributeType: S
+        - AttributeName: ts
+          AttributeType: S
+      KeySchema:
+        - AttributeName: room
+          KeyType: HASH
+        - AttributeName: ts
+          KeyType: RANGE
+
+  ChatFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: chat
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:Query
+                  - dynamodb:BatchGetItem
+                Resource: !GetAtt ChatTable.Arn
+
+  ChatFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: chillboyzclub-chat
+      Runtime: python3.12
+      Handler: handler.handler
+      Code: ./chat
+      MemorySize: 256
+      Timeout: 15
+      Role: !GetAtt ChatFunctionRole.Arn
+      Environment:
+        Variables:
+          CHAT_TABLE: !Ref ChatTable
+          OWNER_EMAIL: !Ref OwnerEmail
+          REGION: !Ref AWS::Region
+
+  ChatIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ChatFunction.Arn}/invocations
+      PayloadFormatVersion: "2.0"
+
+  ChatRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: ANY /api/chat/{proxy+}
+      AuthorizationType: JWT
+      AuthorizerId: !Ref MemberAuthorizer
+      Target: !Sub integrations/${ChatIntegration}
+
+  ChatFunctionPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ChatFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*/*/api/chat/*
+
+Outputs:
+  WebhookUrl:
+    Description: Paste into Lemon Squeezy > Settings > Webhooks as the callback URL.
+    Value: https://api.chillboyzclub.website/api/billing/webhook
+  WebhookSecretName:
+    Description: Secrets Manager secret holding the webhook signing secret (copy its value into Lemon Squeezy).
+    Value: !Ref WebhookSigningSecret
+  FunctionName:
+    Description: Lambda serving the club auth API.
+    Value: !Ref AuthFunction
+  ApiId:
+    Description: API Gateway HTTP API ID, used for the custom domain mapping.
+    Value: !Ref HttpApi
+  ApiEndpoint:
+    Description: Default execute-api endpoint.
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com
