@@ -15,6 +15,9 @@ Install guides:
 
 - [Install on iPhone](docs/install-ios.md)
 - [Install on Android](docs/install-android.md)
+
+
+
 The IPA file is unsigned, so you must
 sign it with an Apple ID and a computer tool such as Sideloadly or AltStore.
 The Android app is not on Google Play. Install the APK directly on the phone.
