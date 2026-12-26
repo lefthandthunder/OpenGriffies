@@ -6,7 +6,9 @@
 
 fagbook is an unofficial mobile client for Sniffies and Grindr that unlocks and ads a handful of both previously pay-walled features as well as a few new ones. We are not affiliated with Sniffies or Grindr.
 
-Features included - **no membership required** :
+Features included - **no membership required**:
+
+
 **Grindr**
 - Unlimited Profiles
 - Full Viewed Me unlocked
