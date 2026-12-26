@@ -108,13 +108,8 @@ This repository is open source.
 | `releases/` | The latest iPhone and Android builds (`app.ipa`, `app.apk`) |
 | `images/` | App preview images used on this page |
 
-## Risks
-
-- Sniffies and Grindr may block requests from a phone. Sniffies sign-in can use
-  the in-app browser as a workaround.
-- The Grindr connection identifies as Grindr's Android app. This goes against
-  Grindr's terms, and Grindr can ban accounts for it.
-- Automated replies may break site rules. Use them at your own risk.
+Risks?
+this project is based off of OpenGrind, an open source Grindr client. So there is no risk of a ban, or at least none have been reported as far as I know. And I've been tinkering with Sniffies's API for a while now I never been banned for it so you should be good, but I take no responsibility for any possible account bana, I can only speak for my experience.
 
 ## License and credit
 
