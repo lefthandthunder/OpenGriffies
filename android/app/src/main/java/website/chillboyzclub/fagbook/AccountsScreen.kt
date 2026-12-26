@@ -49,6 +49,7 @@ fun AccountsScreen(
     onEditProfile: () -> Unit,
     onMap: () -> Unit,
     onViews: () -> Unit,
+    onBlocked: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -56,6 +57,26 @@ fun AccountsScreen(
     var testingAway by remember { mutableStateOf(false) }
     var providerMenu by remember { mutableStateOf(false) }
     var themeMenu by remember { mutableStateOf(false) }
+    var anonymousSetup by remember { mutableStateOf(false) }
+    var anonymousBusy by remember { mutableStateOf(false) }
+
+    if (anonymousSetup) {
+        AnonymousSetupDialog(
+            onCookies = { jar ->
+                anonymousSetup = false
+                scope.launch {
+                    anonymousBusy = true
+                    try {
+                        model.enableAnonymousWithCookies(jar)
+                    } catch (e: Exception) {
+                        model.notice = e.message ?: "Could not start Anonymous mode."
+                    }
+                    anonymousBusy = false
+                }
+            },
+            onClose = { anonymousSetup = false },
+        )
+    }
 
     val requestLocation = {
         scope.launch {
@@ -84,6 +105,64 @@ fun AccountsScreen(
         SignInCard(model, Source.grindr)
         if (model.grindrEmail != null) {
             OutlinedButton(onClick = onViews, modifier = Modifier.fillMaxWidth()) { Text("Recent views (Grindr)") }
+        }
+
+        // Anonymous mode
+        Card("Anonymous mode") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Anonymous mode", color = CB.text, modifier = Modifier.weight(1f))
+                Switch(
+                    checked = model.anonymousMode,
+                    onCheckedChange = { on ->
+                        if (anonymousBusy) return@Switch
+                        if (on) {
+                            if (model.hasAnonymousBurner) {
+                                scope.launch {
+                                    anonymousBusy = true
+                                    try {
+                                        model.enableAnonymousMode()
+                                    } catch (e: Exception) {
+                                        model.notice = e.message ?: "Could not start Anonymous mode."
+                                    }
+                                    anonymousBusy = false
+                                }
+                            } else {
+                                anonymousSetup = true
+                            }
+                        } else {
+                            scope.launch {
+                                anonymousBusy = true
+                                model.disableAnonymousMode()
+                                anonymousBusy = false
+                            }
+                        }
+                    },
+                    enabled = !anonymousBusy,
+                )
+            }
+            Text(
+                "This mode summons an anonymous burner account and takes your main account temporarily ‘logged out’ so that you can message someone anonymously. If you have someone specific and you don’t want to lose their profile, save them as a favorite and their profile will persist indefinitely.",
+                color = CB.muted,
+                fontSize = 12.sp,
+            )
+            Text(
+                "The first time, a browser page opens. Tap Use Anonymously, confirm your birth year and that you are 18+, and finish the shape check. This is Sniffies’ own age and human check. Turning Anonymous mode off logs the burner out, and Sniffies deletes it.",
+                color = CB.muted,
+                fontSize = 12.sp,
+            )
+            if (model.anonymousMode) {
+                Text("Anonymous burner is active. Your main Sniffies account is signed out for now.", color = CB.blue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        // Blocked pairs
+        Card("Blocked pairs") {
+            Text(
+                "Your Sniffies blocked pair list. Each blocked UID opens with profile info that is pulled with the anonymous burner.",
+                color = CB.muted,
+                fontSize = 12.sp,
+            )
+            OutlinedButton(onClick = onBlocked, modifier = Modifier.fillMaxWidth()) { Text("Open blocked pairs") }
         }
 
         // Stay active in the background

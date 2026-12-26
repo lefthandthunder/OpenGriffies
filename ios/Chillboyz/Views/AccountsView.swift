@@ -21,12 +21,58 @@ struct AccountsView: View {
     @AppStorage("backgroundActive") private var backgroundActive = true
     @State private var awayKey = Keychain.load(String.self, as: "awayKey") ?? ""
     @State private var testingAway = false
+    @State private var showAnonymousSetup = false
+    @State private var anonymousBusy = false
+    @State private var anonymousMessage: String?
 
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
                 SignInCard(source: .sniffies)
                 SignInCard(source: .grindr)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Toggle(isOn: Binding(get: { model.anonymousMode }, set: { on in Task { await toggleAnonymous(on) } })) {
+                        Text("Anonymous mode").font(.headline)
+                    }
+                    .disabled(anonymousBusy)
+                    Text("This mode summons an anonymous burner account and takes your main account temporarily ‘logged out’ so that you can message someone anonymously. If you have someone specific and you don’t want to lose their profile, save them as a favorite and their profile will persist indefinitely.")
+                        .font(.footnote)
+                        .foregroundStyle(Color.cbMuted)
+                    Text("The first time, a browser page opens. Tap Use Anonymously, confirm your birth year and that you are 18+, and finish the shape check. This is Sniffies’ own age and human check. Turning Anonymous mode off logs the burner out, and Sniffies deletes it.")
+                        .font(.footnote)
+                        .foregroundStyle(Color.cbMuted)
+                    if model.anonymousMode {
+                        Text("Anonymous burner is active. Your main Sniffies account is signed out for now.")
+                            .font(.footnote.bold())
+                            .foregroundStyle(Color.cbBlue)
+                    }
+                    if anonymousBusy { ProgressView() }
+                    if let anonymousMessage {
+                        Text(anonymousMessage)
+                            .font(.footnote)
+                            .foregroundStyle(Color.cbDanger)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+                .background(Color.cbCard, in: RoundedRectangle(cornerRadius: 14))
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Blocked pairs").font(.headline)
+                    Text("Your Sniffies blocked pair list. Each blocked UID opens with profile info that is pulled with the anonymous burner.")
+                        .font(.footnote)
+                        .foregroundStyle(Color.cbMuted)
+                    NavigationLink {
+                        BlockedPairsView()
+                    } label: {
+                        Label("Open blocked pairs", systemImage: "person.2.slash")
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+                .background(Color.cbCard, in: RoundedRectangle(cornerRadius: 14))
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Location").font(.headline)
@@ -249,6 +295,48 @@ struct AccountsView: View {
         .inlineTitle()
         .hideKeyboardButton()
         .sheet(isPresented: $showMap) { MapPickerView() }
+        .sheet(isPresented: $showAnonymousSetup) {
+            AnonymousSetupView(
+                onCookies: { cookies in
+                    showAnonymousSetup = false
+                    Task { await startAnonymousWith(cookies) }
+                },
+                onClose: { showAnonymousSetup = false }
+            )
+        }
+    }
+
+    private func toggleAnonymous(_ on: Bool) async {
+        guard !anonymousBusy else { return }
+        anonymousMessage = nil
+        if on {
+            if model.hasAnonymousBurner {
+                anonymousBusy = true
+                defer { anonymousBusy = false }
+                do {
+                    try await model.enableAnonymousMode()
+                } catch {
+                    anonymousMessage = error.localizedDescription
+                }
+            } else {
+                showAnonymousSetup = true
+            }
+        } else {
+            anonymousBusy = true
+            await model.disableAnonymousMode()
+            anonymousBusy = false
+        }
+    }
+
+    private func startAnonymousWith(_ cookies: [String: String]) async {
+        guard !anonymousBusy else { return }
+        anonymousBusy = true
+        defer { anonymousBusy = false }
+        do {
+            try await model.enableAnonymousWithCookies(cookies: cookies)
+        } catch {
+            anonymousMessage = error.localizedDescription
+        }
     }
 
     private var locationText: String {
@@ -289,7 +377,14 @@ struct SignInCard: View {
                 Text(source.label).font(.headline)
                 Spacer()
             }
-            if let signedInAs {
+            if source == .sniffies && model.anonymousMode {
+                Text("Anonymous mode is on. Signed in as Anonymous burner.")
+                    .font(.subheadline.bold())
+                    .foregroundStyle(Color.cbBlue)
+                Text("Your main Sniffies account is signed out for now. Turn off Anonymous mode below to return to it. Save people you want to keep as favorites.")
+                    .font(.footnote)
+                    .foregroundStyle(Color.cbMuted)
+            } else if let signedInAs {
                 Text("Signed in as \(signedInAs)")
                     .font(.subheadline)
                     .foregroundStyle(Color.cbMuted)

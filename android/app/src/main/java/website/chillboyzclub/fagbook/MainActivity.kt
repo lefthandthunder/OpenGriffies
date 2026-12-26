@@ -49,6 +49,7 @@ sealed class Screen {
     data object Filters : Screen()
     data object MapPicker : Screen()
     data object Views : Screen()
+    data object BlockedPairs : Screen()
     data class Spot(val spot: ProfileSpot) : Screen()
 }
 
@@ -264,6 +265,10 @@ fun Root(
                     onBack = { stack = stack.dropLast(1) },
                     onOpenProfile = { stack = stack + Screen.Profile(it) },
                 )
+                Screen.BlockedPairs -> BlockedPairsScreen(
+                    model = model,
+                    onBack = { stack = stack.dropLast(1) },
+                )
             }
         } else {
             Scaffold(
@@ -338,6 +343,7 @@ fun Root(
                             onEditProfile = { stack = stack + Screen.EditProfile },
                             onMap = { stack = stack + Screen.MapPicker },
                             onViews = { stack = stack + Screen.Views },
+                            onBlocked = { stack = stack + Screen.BlockedPairs },
                         )
                     }
                 }

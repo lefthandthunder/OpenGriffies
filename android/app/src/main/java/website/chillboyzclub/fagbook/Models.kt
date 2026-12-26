@@ -181,6 +181,13 @@ data class Profile(
     val longitude: Double? = null,
 )
 
+/** One Sniffies blocked pair: the blocked user id, plus the profile pulled with the anonymous burner. */
+data class BlockedPairProfile(
+    val userId: String,
+    val profile: Profile? = null,
+    val error: String? = null,
+)
+
 /** Where a profile is, for the map and Get directions screen. */
 data class ProfileSpot(
     val name: String,

@@ -14,6 +14,16 @@ final class AppModel: ObservableObject {
     @Published private(set) var sniffiesEmail: String?
     @Published private(set) var grindrEmail: String?
 
+    /// True while the temporary anonymous Sniffies burner is the active account.
+    @Published private(set) var anonymousMode = false
+    @Published private(set) var hasAnonymousBurner = false
+    static let anonymousEmail = "Anonymous burner"
+
+    // Blocked pairs screen
+    @Published private(set) var blockedPairs: [BlockedPairProfile] = []
+    @Published private(set) var blockedPairsLoading = false
+    @Published private(set) var blockedPairsWarning: String?
+
     @Published private(set) var cards: [Card] = []
     @Published private(set) var conversations: [Conversation] = []
     @Published private(set) var gridWarnings: [String] = []
@@ -51,12 +61,18 @@ final class AppModel: ObservableObject {
     private var filterRefetch: Task<Void, Never>?
 
     let sniffies: SniffiesClient
+    /// Temporary anonymous burner. Kept apart from the main session.
+    let sniffiesAnon: SniffiesClient
     let grindr: GrindrClient
     private let locator = LocationProvider()
     private let defaults = UserDefaults.standard
 
+    /// The client that the grid, chats, profiles and messages use now.
+    var activeSniffies: SniffiesClient { anonymousMode ? sniffiesAnon : sniffies }
+
     init() {
         sniffies = SniffiesClient(session: Keychain.load(SniffiesSession.self, as: "sniffies")) { Keychain.save($0, as: "sniffies") }
+        sniffiesAnon = SniffiesClient(session: Keychain.load(SniffiesSession.self, as: "sniffiesAnon")) { Keychain.save($0, as: "sniffiesAnon") }
         grindr = GrindrClient(session: Keychain.load(GrindrSession.self, as: "grindr")) { Keychain.save($0, as: "grindr") }
         filters = defaults.data(forKey: "gridFilters").flatMap { try? JSONDecoder().decode(GridFilters.self, from: $0) } ?? GridFilters()
         locationMode = LocationMode(rawValue: defaults.string(forKey: "locationMode") ?? "") ?? .home
@@ -67,9 +83,16 @@ final class AppModel: ObservableObject {
         } else {
             locationMode = .home
         }
+        anonymousMode = defaults.bool(forKey: "anonymousMode")
         loadHarem()
         individualChats = Set(defaults.stringArray(forKey: "individualAIOn") ?? [])
-        Task { await syncAccounts() }
+        Task {
+            if anonymousMode, await !sniffiesAnon.signedIn {
+                anonymousMode = false
+                defaults.set(false, forKey: "anonymousMode")
+            }
+            await syncAccounts()
+        }
         startInboxPolling()
         WidgetSync.shared.start(model: self)
     }
@@ -107,14 +130,39 @@ final class AppModel: ObservableObject {
     }
 
     private func syncAccounts() async {
-        sniffiesEmail = await sniffies.signedIn ? await sniffies.email : nil
+        let anonSignedIn = await sniffiesAnon.signedIn
+        hasAnonymousBurner = anonSignedIn
+        if anonymousMode {
+            sniffiesEmail = anonSignedIn ? Self.anonymousEmail : nil
+        } else {
+            sniffiesEmail = await sniffies.signedIn ? await sniffies.email : nil
+        }
         grindrEmail = await grindr.signedIn ? await grindr.email : nil
     }
 
     /// A call that came back 401 means that account's session is gone.
     private func noteAuthFailure(_ error: Error, _ source: Source) async {
         guard let api = error as? ApiError, api.status == 401 else { return }
-        if source == .sniffies { await sniffies.logout() } else { await grindr.logout() }
+        if source == .grindr {
+            await grindr.logout()
+            await syncAccounts()
+            return
+        }
+        if anonymousMode {
+            // The burner ended. Drop it and bring the main Sniffies account back.
+            anonymousMode = false
+            defaults.set(false, forKey: "anonymousMode")
+            await sniffiesAnon.logout()
+            clearSniffiesData()
+            await syncAccounts()
+            notice = "The anonymous session ended. Your main account is back."
+            if await sniffies.signedIn {
+                await refreshGrid()
+                await refreshChats()
+            }
+            return
+        }
+        await sniffies.logout()
         await syncAccounts()
     }
 
@@ -152,6 +200,10 @@ final class AppModel: ObservableObject {
     }
 
     func signOut(_ source: Source) async {
+        if source == .sniffies && anonymousMode {
+            await disableAnonymousMode()
+            return
+        }
         switch source {
         case .sniffies: await sniffies.logout()
         case .grindr: await grindr.logout()
@@ -162,18 +214,140 @@ final class AppModel: ObservableObject {
         Task { await WidgetSync.shared.syncNow(model: self) }
     }
 
+    // MARK: Anonymous mode
+
+    /// Save the anonymous burner from the browser setup. Does not turn mode on by itself.
+    func saveAnonymousBurner(cookies: [String: String]) async throws {
+        try await sniffiesAnon.loginWithCookies(cookies: cookies, email: Self.anonymousEmail)
+        guard await sniffiesAnon.signedIn else {
+            throw ApiError(status: 502, message: "Sniffies did not accept the anonymous burner.")
+        }
+        hasAnonymousBurner = true
+    }
+
+    /// Switch from the main Sniffies account to the burner. The main session stays saved.
+    func enableAnonymousMode() async throws {
+        guard await sniffiesAnon.signedIn else {
+            throw ApiError(status: 400, message: "Create the anonymous burner first.")
+        }
+        guard !anonymousMode else { return }
+        anonymousMode = true
+        defaults.set(true, forKey: "anonymousMode")
+        clearSniffiesData()
+        await syncAccounts()
+        await refreshAll()
+    }
+
+    /// Save the burner from the browser, then turn Anonymous mode on.
+    func enableAnonymousWithCookies(cookies: [String: String]) async throws {
+        try await saveAnonymousBurner(cookies: cookies)
+        try await enableAnonymousMode()
+    }
+
+    /// Turn Anonymous mode off, delete the burner, and restore the main Sniffies account.
+    func disableAnonymousMode() async {
+        let wasOn = anonymousMode
+        anonymousMode = false
+        defaults.set(false, forKey: "anonymousMode")
+        await sniffiesAnon.endSession()
+        clearSniffiesData()
+        await syncAccounts()
+        if wasOn, await sniffies.signedIn { await refreshAll() }
+    }
+
+    /// Delete the burner without changing Anonymous mode.
+    func forgetAnonymousBurner() async {
+        if anonymousMode {
+            await disableAnonymousMode()
+            return
+        }
+        await sniffiesAnon.endSession()
+        hasAnonymousBurner = await sniffiesAnon.signedIn
+    }
+
+    private func clearSniffiesData() {
+        cards.removeAll { $0.source == .sniffies }
+        conversations.removeAll { $0.source == .sniffies }
+        gridWarnings = []
+        chatWarnings = []
+        places = []
+        placeWarnings = []
+        communityPosts = []
+        communityWarnings = []
+        gridLoadedOnce = false
+        blockedPairs = []
+        blockedPairsWarning = nil
+        blockedPairsLoading = false
+        Task { await WidgetSync.shared.syncNow(model: self) }
+    }
+
+    // MARK: Blocked pairs
+
+    /// Load the blocked pair list from the main account, then profile info with the anonymous burner.
+    func loadBlockedPairs() async {
+        guard await sniffies.signedIn else {
+            blockedPairs = []
+            blockedPairsWarning = "Sign in to your Sniffies account to see blocked pairs."
+            return
+        }
+        guard !blockedPairsLoading else { return }
+        blockedPairsLoading = true
+        blockedPairsWarning = nil
+        defer { blockedPairsLoading = false }
+        do {
+            let ids = try await sniffies.blockedUserIds()
+            if ids.isEmpty {
+                blockedPairs = []
+                return
+            }
+            guard await sniffiesAnon.signedIn else {
+                blockedPairs = ids.map { BlockedPairProfile(userId: $0, profile: nil, error: "Needs an anonymous burner") }
+                blockedPairsWarning = "Create an anonymous burner to load profile info for these blocked pairs."
+                return
+            }
+            let anon = sniffiesAnon
+            var results: [BlockedPairProfile] = []
+            for start in stride(from: 0, to: ids.count, by: 4) {
+                let chunk = Array(ids[start..<min(start + 4, ids.count)])
+                let fetched = await withTaskGroup(of: (Int, BlockedPairProfile).self) { group in
+                    for (offset, id) in chunk.enumerated() {
+                        group.addTask {
+                            do {
+                                let profile = try await anon.profile(id, distance: nil)
+                                return (offset, BlockedPairProfile(userId: id, profile: profile, error: nil))
+                            } catch {
+                                return (offset, BlockedPairProfile(userId: id, profile: nil, error: error.localizedDescription))
+                            }
+                        }
+                    }
+                    var out: [(Int, BlockedPairProfile)] = []
+                    for await item in group { out.append(item) }
+                    return out.sorted { $0.0 < $1.0 }.map(\.1)
+                }
+                results.append(contentsOf: fetched)
+            }
+            blockedPairs = results
+            if results.contains(where: { $0.profile == nil }) {
+                blockedPairsWarning = "Some blocked profiles could not be loaded."
+            }
+        } catch {
+            blockedPairsWarning = error.localizedDescription
+            await noteAuthFailure(error, .sniffies)
+        }
+    }
+
     // MARK: Location
 
     /// The point the grid is centred on, as (lat, lng).
     private func gridPoint() async -> (Double, Double)? {
         if locationMode != .home, let point = livePoint { return (point.lat, point.lng) }
-        return await sniffies.homeCoords
+        return await activeSniffies.homeCoords
     }
 
     private func grindrGeohash() async throws -> String {
         if let point = await gridPoint() {
             let (lat, lng) = point
-            if await sniffies.country == "GB" || Geohash.inUK(lat: lat, lng: lng) {
+            if await activeSniffies.country == "GB" || Geohash.inUK(lat: lat, lng: lng) {
                 throw ApiError(status: 400, message: "Grindr locks accounts when a location is set in the UK, so those profiles stay off this grid.")
             }
             return Geohash.encode(lat: lat, lng: lng)
@@ -184,7 +358,7 @@ final class AppModel: ObservableObject {
 
     private func moveGrindr(lat: Double, lng: Double) async throws -> String? {
         guard await grindr.signedIn else { return nil }
-        if await sniffies.country == "GB" || Geohash.inUK(lat: lat, lng: lng) {
+        if await activeSniffies.country == "GB" || Geohash.inUK(lat: lat, lng: lng) {
             return "Grindr locks accounts when a location is set in the UK, so Grindr stays where it was."
         }
         try await grindr.moveAccount(geohash: Geohash.encode(lat: lat, lng: lng))
@@ -215,8 +389,8 @@ final class AppModel: ObservableObject {
 
     /// Move both accounts to a point and centre the grid there.
     private func move(to lat: Double, _ lng: Double, mode: LocationMode) async throws {
-        if await sniffies.signedIn {
-            try await sniffies.moveAccount(lat: lat, lng: lng)
+        if await activeSniffies.signedIn {
+            try await activeSniffies.moveAccount(lat: lat, lng: lng)
         }
         let warning = try await moveGrindr(lat: lat, lng: lng)
         livePoint = (lat, lng)
@@ -242,7 +416,7 @@ final class AppModel: ObservableObject {
         defaults.set(LocationMode.home.rawValue, forKey: "locationMode")
         defaults.removeObject(forKey: "liveLat")
         defaults.removeObject(forKey: "liveLng")
-        if let home = await sniffies.homeCoords {
+        if let home = await activeSniffies.homeCoords {
             let (lat, lng) = home
             notice = (try? await moveGrindr(lat: lat, lng: lng)) ?? nil
         }
@@ -279,8 +453,8 @@ final class AppModel: ObservableObject {
         var all: [Card] = []
         var warnings: [String] = []
         let point = await gridPoint()
-        if await sniffies.signedIn {
-            do { all += try await sniffies.grid(at: point) }
+        if await activeSniffies.signedIn {
+            do { all += try await activeSniffies.grid(at: point) }
             catch {
                 warnings.append("Sniffies: " + error.localizedDescription)
                 await noteAuthFailure(error, .sniffies)
@@ -312,8 +486,8 @@ final class AppModel: ObservableObject {
         defer { loadingChats = false }
         var all: [Conversation] = []
         var warnings: [String] = []
-        if await sniffies.signedIn {
-            do { all += try await sniffies.conversations() }
+        if await activeSniffies.signedIn {
+            do { all += try await activeSniffies.conversations() }
             catch { warnings.append("Sniffies: " + error.localizedDescription); await noteAuthFailure(error, .sniffies) }
         }
         if await grindr.signedIn {
@@ -422,7 +596,7 @@ final class AppModel: ObservableObject {
     // MARK: Places and community
 
     func refreshPlaces() async {
-        guard await sniffies.signedIn else {
+        guard await activeSniffies.signedIn else {
             places = []
             placeWarnings = []
             return
@@ -431,7 +605,7 @@ final class AppModel: ObservableObject {
         loadingPlaces = true
         defer { loadingPlaces = false }
         do {
-            places = try await sniffies.places(at: await gridPoint())
+            places = try await activeSniffies.places(at: await gridPoint())
             placeWarnings = []
         } catch {
             placeWarnings = ["Sniffies: " + error.localizedDescription]
@@ -440,7 +614,7 @@ final class AppModel: ObservableObject {
     }
 
     func refreshCommunity() async {
-        guard await sniffies.signedIn else {
+        guard await activeSniffies.signedIn else {
             communityPosts = []
             communityWarnings = []
             return
@@ -449,7 +623,7 @@ final class AppModel: ObservableObject {
         loadingCommunity = true
         defer { loadingCommunity = false }
         do {
-            let fetched = try await sniffies.community()
+            let fetched = try await activeSniffies.community()
             // Global Chat pulls back recent messages when a new one is added.
             // Keep the last two hours of posts we already showed too, so an
             // earlier "hey" stays above a later "hello" from the same person.
@@ -470,17 +644,17 @@ final class AppModel: ObservableObject {
     }
 
     func sendCommunity(_ text: String) async throws {
-        try await sniffies.sendCommunity(text: text)
+        try await activeSniffies.sendCommunity(text: text)
         await refreshCommunity()
     }
 
     /// One place with its Place Wall chat and checked-in people.
     func place(_ id: String) async throws -> PlaceDetail {
-        try await sniffies.place(id)
+        try await activeSniffies.place(id)
     }
 
     func sendPlaceMessage(_ placeId: String, text: String) async throws -> PlaceDetail {
-        try await sniffies.sendPlaceMessage(placeId: placeId, text: text)
+        try await activeSniffies.sendPlaceMessage(placeId: placeId, text: text)
     }
 
     // MARK: Away messages
@@ -865,7 +1039,7 @@ final class AppModel: ObservableObject {
 
     func profile(for card: Card) async throws -> Profile {
         switch card.source {
-        case .sniffies: return try await sniffies.profile(card.id, distance: card.distanceMiles)
+        case .sniffies: return try await activeSniffies.profile(card.id, distance: card.distanceMiles)
         case .grindr: return try await grindr.profile(card.id, card: card)
         }
     }
@@ -873,14 +1047,14 @@ final class AppModel: ObservableObject {
     func thread(_ target: ChatTarget) async throws -> Thread {
         guard let convoId = target.conversationId else { return Thread(messages: [], theirReadId: nil) }
         switch target.source {
-        case .sniffies: return try await sniffies.thread(convoId)
+        case .sniffies: return try await activeSniffies.thread(convoId)
         case .grindr: return try await grindr.thread(convoId)
         }
     }
 
     func send(_ text: String, to target: ChatTarget) async throws -> String? {
         switch target.source {
-        case .sniffies: return try await sniffies.send(conversationId: target.conversationId, userId: target.userId, text: text)
+        case .sniffies: return try await activeSniffies.send(conversationId: target.conversationId, userId: target.userId, text: text)
         case .grindr: return try await grindr.send(conversationId: target.conversationId, userId: target.userId, text: text)
         }
     }
@@ -891,7 +1065,7 @@ final class AppModel: ObservableObject {
             try ImagePrep.jpeg(data)
         }.value
         switch target.source {
-        case .sniffies: return try await sniffies.sendPhoto(conversationId: target.conversationId, userId: target.userId, jpeg: jpeg)
+        case .sniffies: return try await activeSniffies.sendPhoto(conversationId: target.conversationId, userId: target.userId, jpeg: jpeg)
         case .grindr: return try await grindr.sendPhoto(conversationId: target.conversationId, userId: target.userId, jpeg: jpeg)
         }
     }
@@ -899,7 +1073,7 @@ final class AppModel: ObservableObject {
     func markRead(_ target: ChatTarget, lastIncoming: Message) async {
         guard let convoId = target.conversationId else { return }
         switch target.source {
-        case .sniffies: await sniffies.markRead(conversationId: convoId, userId: target.userId, messageId: lastIncoming.id)
+        case .sniffies: await activeSniffies.markRead(conversationId: convoId, userId: target.userId, messageId: lastIncoming.id)
         case .grindr: await grindr.markRead(conversationId: convoId, messageId: lastIncoming.id)
         }
         if let index = conversations.firstIndex(where: { $0.conversationId == convoId }) {
@@ -909,7 +1083,7 @@ final class AppModel: ObservableObject {
 
     func block(_ card: Card) async throws {
         switch card.source {
-        case .sniffies: try await sniffies.block(card.id)
+        case .sniffies: try await activeSniffies.block(card.id)
         case .grindr: try await grindr.block(card.id)
         }
         cards.removeAll { $0.id == card.id }
@@ -1073,8 +1247,8 @@ final class AppModel: ObservableObject {
     /// Saved chat photos from Sniffies and the Grindr drawer.
     func drawerPhotos() async -> [DrawerPhoto] {
         var all: [DrawerPhoto] = []
-        if await sniffies.signedIn {
-            all += (try? await sniffies.savedChatPhotos()) ?? []
+        if await activeSniffies.signedIn {
+            all += (try? await activeSniffies.savedChatPhotos()) ?? []
         }
         if await grindr.signedIn {
             all += (try? await grindr.drawerPhotos()) ?? []
@@ -1086,7 +1260,7 @@ final class AppModel: ObservableObject {
     /// without a new upload; other photos are downloaded and uploaded again.
     func sendDrawerPhoto(_ photo: DrawerPhoto, to target: ChatTarget) async throws -> String? {
         if target.source == .sniffies, let file = photo.sniffiesFile {
-            return try await sniffies.sendSavedPhoto(conversationId: target.conversationId, userId: target.userId, fileName: file)
+            return try await activeSniffies.sendSavedPhoto(conversationId: target.conversationId, userId: target.userId, fileName: file)
         }
         if target.source == .grindr, let mediaId = photo.grindrMediaId {
             return try await grindr.sendDrawerPhoto(conversationId: target.conversationId, userId: target.userId, mediaId: mediaId)
@@ -1100,18 +1274,18 @@ final class AppModel: ObservableObject {
         let jpeg = try await Task.detached(priority: .userInitiated) {
             try ImagePrep.jpeg(data)
         }.value
-        try await sniffies.sendCommunityPhoto(jpeg: jpeg, caption: caption)
+        try await activeSniffies.sendCommunityPhoto(jpeg: jpeg, caption: caption)
         await refreshCommunity()
     }
 
     func sendDrawerPhotoToCommunity(_ photo: DrawerPhoto, caption: String) async throws {
         if let file = photo.sniffiesFile {
-            try await sniffies.sendSavedCommunityPhoto(fileName: file, caption: caption)
+            try await activeSniffies.sendSavedCommunityPhoto(fileName: file, caption: caption)
         } else {
             guard let url = photo.urls.first else { throw ApiError(status: 400, message: "That photo is unavailable.") }
             let data = try await Self.fetchPhotoData(url)
             let jpeg = try ImagePrep.jpeg(data)
-            try await sniffies.sendCommunityPhoto(jpeg: jpeg, caption: caption)
+            try await activeSniffies.sendCommunityPhoto(jpeg: jpeg, caption: caption)
         }
         await refreshCommunity()
     }

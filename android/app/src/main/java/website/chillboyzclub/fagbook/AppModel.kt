@@ -8,13 +8,18 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
 enum class LocationMode { home, live, pin }
+
+private const val ANONYMOUS_EMAIL = "Anonymous burner"
 
 class AppModel(context: Context) {
     private val appContext = context.applicationContext
@@ -25,14 +30,40 @@ class AppModel(context: Context) {
         prefs.getString("sniffies", null)?.let { SniffiesSession.fromJson(it) },
     ) { save("sniffies", it?.toJson()?.toString()) }
 
+    /** Temporary anonymous Sniffies burner. Kept apart from the main session. */
+    private val sniffiesAnon = SniffiesClient(
+        prefs.getString("sniffiesAnon", null)?.let { SniffiesSession.fromJson(it) },
+    ) { save("sniffiesAnon", it?.toJson()?.toString()) }
+
     private val grindr = GrindrClient(
         prefs.getString("grindr", null)?.let { GrindrSession.fromJson(it) },
     ) { save("grindr", it?.toJson()?.toString()) }
 
-    fun sniffiesClient(): SniffiesClient = sniffies
+    /** The client that the grid, chats, profiles and messages use now. */
+    val activeSniffies: SniffiesClient get() = if (anonymousMode) sniffiesAnon else sniffies
+    val hasAnonymousBurner: Boolean get() = sniffiesAnon.signedIn
 
-    var sniffiesEmail by mutableStateOf(sniffies.email?.takeIf { sniffies.signedIn })
+    var anonymousMode by mutableStateOf(prefs.getBoolean("anonymousMode", false) && sniffiesAnon.signedIn)
+        private set
+
+    fun sniffiesClient(): SniffiesClient = activeSniffies
+
+    var sniffiesEmail by mutableStateOf(
+        when {
+            anonymousMode -> if (sniffiesAnon.signedIn) ANONYMOUS_EMAIL else null
+            sniffies.signedIn -> sniffies.email
+            else -> null
+        },
+    )
     var grindrEmail by mutableStateOf(grindr.email?.takeIf { grindr.signedIn })
+
+    // Blocked pairs screen
+    var blockedPairs by mutableStateOf<List<BlockedPairProfile>>(emptyList())
+        private set
+    var blockedPairsLoading by mutableStateOf(false)
+        private set
+    var blockedPairsWarning by mutableStateOf<String?>(null)
+        private set
     var cards by mutableStateOf<List<Card>>(emptyList())
     var conversations by mutableStateOf<List<Conversation>>(emptyList())
     var gridWarnings by mutableStateOf<List<String>>(emptyList())
@@ -121,6 +152,9 @@ class AppModel(context: Context) {
     private var awayInFlight = HashSet<String>()
 
     init {
+        if (prefs.getBoolean("anonymousMode", false) && !sniffiesAnon.signedIn) {
+            prefs.edit().putBoolean("anonymousMode", false).apply()
+        }
         loadHarem()
         WidgetSync.sync(appContext, this)
     }
@@ -137,14 +171,37 @@ class AppModel(context: Context) {
     val hasAIKey: Boolean get() = awayKey.trim().isNotEmpty()
 
     private fun syncAccounts() {
-        sniffiesEmail = if (sniffies.signedIn) sniffies.email else null
+        sniffiesEmail = when {
+            anonymousMode -> if (sniffiesAnon.signedIn) ANONYMOUS_EMAIL else null
+            sniffies.signedIn -> sniffies.email
+            else -> null
+        }
         grindrEmail = if (grindr.signedIn) grindr.email else null
     }
 
     /** A call that came back 401 means that account's session is gone. */
     private fun noteAuthFailure(error: Throwable, source: Source) {
         if (error !is ApiError || error.status != 401) return
-        if (source == Source.sniffies) sniffies.logout() else grindr.logout()
+        if (source == Source.grindr) {
+            grindr.logout()
+            syncAccounts()
+            return
+        }
+        if (anonymousMode) {
+            // The burner ended. Drop it and bring the main Sniffies account back.
+            anonymousMode = false
+            prefs.edit().putBoolean("anonymousMode", false).apply()
+            sniffiesAnon.logout()
+            clearSniffiesData()
+            syncAccounts()
+            notice = "The anonymous session ended. Your main account is back."
+            if (sniffies.signedIn) {
+                refreshGrid()
+                refreshChats()
+            }
+            return
+        }
+        sniffies.logout()
         syncAccounts()
     }
 
@@ -284,7 +341,122 @@ class AppModel(context: Context) {
         refreshAll()
     }
 
+    // MARK: Anonymous mode
+
+    /** Save the anonymous burner from the browser setup. Does not turn mode on by itself. */
+    suspend fun saveAnonymousBurner(cookies: Map<String, String>) {
+        sniffiesAnon.loginWithCookies(cookies, ANONYMOUS_EMAIL)
+        if (!sniffiesAnon.signedIn) throw ApiError(502, "Sniffies did not accept the anonymous burner.")
+    }
+
+    /** Switch from the main Sniffies account to the burner. The main session stays saved. */
+    suspend fun enableAnonymousMode() {
+        if (!sniffiesAnon.signedIn) throw ApiError(400, "Create the anonymous burner first.")
+        if (anonymousMode) return
+        anonymousMode = true
+        prefs.edit().putBoolean("anonymousMode", true).apply()
+        clearSniffiesData()
+        syncAccounts()
+        refreshAll()
+    }
+
+    /** Save the burner from the browser, then turn Anonymous mode on. */
+    suspend fun enableAnonymousWithCookies(cookies: Map<String, String>) {
+        saveAnonymousBurner(cookies)
+        enableAnonymousMode()
+    }
+
+    /** Turn Anonymous mode off, delete the burner, and restore the main Sniffies account. */
+    suspend fun disableAnonymousMode() {
+        val wasOn = anonymousMode
+        anonymousMode = false
+        prefs.edit().putBoolean("anonymousMode", false).apply()
+        sniffiesAnon.endSession()
+        clearSniffiesData()
+        syncAccounts()
+        if (wasOn && sniffies.signedIn) refreshAll()
+    }
+
+    /** Delete the burner without changing Anonymous mode (used if it is no longer needed). */
+    suspend fun forgetAnonymousBurner() {
+        if (anonymousMode) {
+            disableAnonymousMode()
+            return
+        }
+        sniffiesAnon.endSession()
+    }
+
+    private fun clearSniffiesData() {
+        cards = cards.filter { it.source != Source.sniffies }
+        conversations = conversations.filter { it.source != Source.sniffies }
+        gridWarnings = emptyList()
+        chatWarnings = emptyList()
+        places = emptyList()
+        placeWarnings = emptyList()
+        communityPosts = emptyList()
+        communityWarnings = emptyList()
+        gridLoadedOnce = false
+        blockedPairs = emptyList()
+        blockedPairsWarning = null
+        blockedPairsLoading = false
+        WidgetSync.sync(appContext, this)
+    }
+
+    // MARK: Blocked pairs
+
+    /** Load the blocked pair list from the main account, then profile info with the anonymous burner. */
+    suspend fun loadBlockedPairs() {
+        if (!sniffies.signedIn) {
+            blockedPairs = emptyList()
+            blockedPairsWarning = "Sign in to your Sniffies account to see blocked pairs."
+            return
+        }
+        if (blockedPairsLoading) return
+        blockedPairsLoading = true
+        blockedPairsWarning = null
+        try {
+            val ids = sniffies.blockedUserIds()
+            if (ids.isEmpty()) {
+                blockedPairs = emptyList()
+                return
+            }
+            if (!sniffiesAnon.signedIn) {
+                blockedPairs = ids.map { BlockedPairProfile(it, null, "Needs an anonymous burner") }
+                blockedPairsWarning = "Create an anonymous burner to load profile info for these blocked pairs."
+                return
+            }
+            val gate = Semaphore(3)
+            val results = coroutineScope {
+                ids.map { id ->
+                    async {
+                        gate.withPermit {
+                            try {
+                                BlockedPairProfile(id, sniffiesAnon.profile(id, null), null)
+                            } catch (e: Exception) {
+                                if (e is ApiError && e.status == 401 && anonymousMode) noteAuthFailure(e, Source.sniffies)
+                                BlockedPairProfile(id, null, e.message ?: "Could not load this profile.")
+                            }
+                        }
+                    }
+                }.map { it.await() }
+            }
+            blockedPairs = results
+            if (results.any { it.profile == null }) {
+                blockedPairsWarning = "Some blocked profiles could not be loaded."
+            }
+        } catch (e: Exception) {
+            blockedPairsWarning = e.message ?: "Could not load blocked pairs."
+            if (e is ApiError) noteAuthFailure(e, Source.sniffies)
+        } finally {
+            blockedPairsLoading = false
+        }
+    }
+
     suspend fun signOut(source: Source) {
+        if (source == Source.sniffies && anonymousMode) {
+            disableAnonymousMode()
+            return
+        }
         when (source) {
             Source.sniffies -> sniffies.logout()
             Source.grindr -> grindr.logout()
@@ -308,13 +480,13 @@ class AppModel(context: Context) {
 
     private fun gridPoint(): LatLng? {
         if (locationMode != LocationMode.home) livePoint?.let { return it }
-        return sniffies.homeCoords
+        return activeSniffies.homeCoords
     }
 
     private fun grindrGeohash(): String {
         val point = gridPoint()
         if (point != null) {
-            if (sniffies.country == "GB" || Geohash.inUK(point.lat, point.lng)) {
+            if (activeSniffies.country == "GB" || Geohash.inUK(point.lat, point.lng)) {
                 throw ApiError(400, "Grindr locks accounts when a location is set in the UK, so those profiles stay off this grid.")
             }
             return Geohash.encode(point.lat, point.lng)
@@ -325,7 +497,7 @@ class AppModel(context: Context) {
 
     private suspend fun moveGrindr(lat: Double, lng: Double): String? {
         if (!grindr.signedIn) return null
-        if (sniffies.country == "GB" || Geohash.inUK(lat, lng)) {
+        if (activeSniffies.country == "GB" || Geohash.inUK(lat, lng)) {
             return "Grindr locks accounts when a location is set in the UK, so Grindr stays where it was."
         }
         grindr.moveAccount(Geohash.encode(lat, lng))
@@ -340,7 +512,7 @@ class AppModel(context: Context) {
         }
         updatingLocation = true
         try {
-            if (sniffies.signedIn) sniffies.moveAccount(lat, lng)
+            if (activeSniffies.signedIn) activeSniffies.moveAccount(lat, lng)
             val warning = try { moveGrindr(lat, lng) } catch (e: Exception) {
                 if (e is ApiError && e.status == 401) noteAuthFailure(e, Source.grindr)
                 "Grindr: ${e.message}"
@@ -367,7 +539,7 @@ class AppModel(context: Context) {
         if (lat !in -90.0..90.0 || lng !in -180.0..180.0) throw ApiError(400, "That point is not on the map.")
         updatingLocation = true
         try {
-            if (sniffies.signedIn) sniffies.moveAccount(lat, lng)
+            if (activeSniffies.signedIn) activeSniffies.moveAccount(lat, lng)
             val warning = try { moveGrindr(lat, lng) } catch (e: Exception) {
                 if (e is ApiError && e.status == 401) noteAuthFailure(e, Source.grindr)
                 "Grindr: ${e.message}"
@@ -389,7 +561,7 @@ class AppModel(context: Context) {
     /** Where the map should open: the current point, else the account location. */
     suspend fun mapStart(): LatLng? {
         gridPoint()?.let { return it }
-        return sniffies.homeCoords
+        return activeSniffies.homeCoords
     }
 
     /** Go back to the Sniffies account's own location. */
@@ -397,7 +569,7 @@ class AppModel(context: Context) {
         locationMode = LocationMode.home
         livePoint = null
         prefs.edit().remove("locationMode").remove("liveLat").remove("liveLng").apply()
-        sniffies.homeCoords?.let { home ->
+        activeSniffies.homeCoords?.let { home ->
             notice = try { moveGrindr(home.lat, home.lng) } catch (e: Exception) { null }
         }
         refreshGrid()
@@ -447,9 +619,9 @@ class AppModel(context: Context) {
             val all = ArrayList<Card>()
             val warnings = ArrayList<String>()
             val point = gridPoint()
-            if (sniffies.signedIn) {
+            if (activeSniffies.signedIn) {
                 try {
-                    all += sniffies.grid(point)
+                    all += activeSniffies.grid(point)
                 } catch (e: Exception) {
                     warnings += "Sniffies: ${e.message}"
                     noteAuthFailure(e, Source.sniffies)
@@ -484,9 +656,9 @@ class AppModel(context: Context) {
         try {
             val all = ArrayList<Conversation>()
             val warnings = ArrayList<String>()
-            if (sniffies.signedIn) {
+            if (activeSniffies.signedIn) {
                 try {
-                    all += sniffies.conversations()
+                    all += activeSniffies.conversations()
                 } catch (e: Exception) {
                     warnings += "Sniffies: ${e.message}"
                     noteAuthFailure(e, Source.sniffies)
@@ -519,7 +691,7 @@ class AppModel(context: Context) {
     }
 
     suspend fun refreshPlacesSuspend() {
-        if (!sniffies.signedIn) {
+        if (!activeSniffies.signedIn) {
             places = emptyList()
             placeWarnings = emptyList()
             return
@@ -527,7 +699,7 @@ class AppModel(context: Context) {
         if (loadingPlaces) return
         loadingPlaces = true
         try {
-            places = sniffies.places(gridPoint())
+            places = activeSniffies.places(gridPoint())
             placeWarnings = emptyList()
         } catch (e: Exception) {
             placeWarnings = listOf("Sniffies: ${e.message}")
@@ -542,7 +714,7 @@ class AppModel(context: Context) {
     }
 
     suspend fun refreshCommunitySuspend() {
-        if (!sniffies.signedIn) {
+        if (!activeSniffies.signedIn) {
             communityPosts = emptyList()
             communityWarnings = emptyList()
             return
@@ -550,7 +722,7 @@ class AppModel(context: Context) {
         if (loadingCommunity) return
         loadingCommunity = true
         try {
-            val fetched = sniffies.community()
+            val fetched = activeSniffies.community()
             // Keep the last two hours of posts we already showed too.
             val cutoff = System.currentTimeMillis() - 2 * 60 * 60 * 1000
             val byId = LinkedHashMap<String, CommunityPost>()
@@ -567,14 +739,14 @@ class AppModel(context: Context) {
     }
 
     suspend fun sendCommunity(text: String) {
-        sniffies.sendCommunity(text)
+        activeSniffies.sendCommunity(text)
         refreshCommunitySuspend()
     }
 
-    suspend fun place(id: String): PlaceDetail = sniffies.place(id)
+    suspend fun place(id: String): PlaceDetail = activeSniffies.place(id)
 
     suspend fun sendPlaceMessage(placeId: String, text: String): PlaceDetail {
-        val fresh = sniffies.sendPlaceMessage(placeId, text)
+        val fresh = activeSniffies.sendPlaceMessage(placeId, text)
         refreshPlaces()
         return fresh
     }
@@ -1040,7 +1212,7 @@ class AppModel(context: Context) {
 
     suspend fun profile(card: Card): Profile {
         return when (card.source) {
-            Source.sniffies -> sniffies.profile(card.id, card.distanceMiles)
+            Source.sniffies -> activeSniffies.profile(card.id, card.distanceMiles)
             Source.grindr -> {
                 val p = grindr.profile(card.id, card)
                 val pid = card.id.removePrefix("g:")
@@ -1061,20 +1233,20 @@ class AppModel(context: Context) {
     suspend fun thread(target: ChatTarget): Thread {
         val convoId = target.conversationId ?: return Thread(emptyList(), null)
         return when (target.source) {
-            Source.sniffies -> sniffies.thread(convoId)
+            Source.sniffies -> activeSniffies.thread(convoId)
             Source.grindr -> grindr.thread(convoId)
         }
     }
 
     suspend fun send(target: ChatTarget, text: String): String? = when (target.source) {
-        Source.sniffies -> sniffies.send(target.conversationId, target.userId, text)
+        Source.sniffies -> activeSniffies.send(target.conversationId, target.userId, text)
         Source.grindr -> grindr.send(target.conversationId, target.userId, text)
     }
 
     suspend fun sendPhoto(context: Context, uri: android.net.Uri, target: ChatTarget): String? {
         val jpeg = ImagePrep.jpeg(context, uri)
         return when (target.source) {
-            Source.sniffies -> sniffies.sendPhoto(target.conversationId, target.userId, jpeg)
+            Source.sniffies -> activeSniffies.sendPhoto(target.conversationId, target.userId, jpeg)
             Source.grindr -> grindr.sendPhoto(target.conversationId, target.userId, jpeg)
         }
     }
@@ -1082,7 +1254,7 @@ class AppModel(context: Context) {
     suspend fun sendPhotoBytes(data: ByteArray, target: ChatTarget): String? {
         val jpeg = ImagePrep.jpeg(data)
         return when (target.source) {
-            Source.sniffies -> sniffies.sendPhoto(target.conversationId, target.userId, jpeg)
+            Source.sniffies -> activeSniffies.sendPhoto(target.conversationId, target.userId, jpeg)
             Source.grindr -> grindr.sendPhoto(target.conversationId, target.userId, jpeg)
         }
     }
@@ -1090,7 +1262,7 @@ class AppModel(context: Context) {
     suspend fun markRead(target: ChatTarget, incoming: Message) {
         val convoId = target.conversationId ?: return
         when (target.source) {
-            Source.sniffies -> sniffies.markRead(convoId, target.userId, incoming.id)
+            Source.sniffies -> activeSniffies.markRead(convoId, target.userId, incoming.id)
             Source.grindr -> grindr.markRead(convoId, incoming.id)
         }
         conversations = conversations.map { if (it.conversationId == convoId) it.copy(unread = 0) else it }
@@ -1098,7 +1270,7 @@ class AppModel(context: Context) {
 
     suspend fun block(card: Card) {
         when (card.source) {
-            Source.sniffies -> sniffies.block(card.id)
+            Source.sniffies -> activeSniffies.block(card.id)
             Source.grindr -> grindr.block(card.id)
         }
         cards = cards.filter { it.id != card.id }
@@ -1108,8 +1280,8 @@ class AppModel(context: Context) {
 
     suspend fun drawerPhotos(): List<DrawerPhoto> {
         val all = ArrayList<DrawerPhoto>()
-        if (sniffies.signedIn) {
-            try { all += sniffies.savedChatPhotos() } catch (e: Exception) { /* best effort */ }
+        if (activeSniffies.signedIn) {
+            try { all += activeSniffies.savedChatPhotos() } catch (e: Exception) { /* best effort */ }
         }
         if (grindr.signedIn) {
             try { all += grindr.drawerPhotos() } catch (e: Exception) { /* best effort */ }
@@ -1119,7 +1291,7 @@ class AppModel(context: Context) {
 
     suspend fun sendDrawerPhoto(photo: DrawerPhoto, target: ChatTarget): String? {
         if (target.source == Source.sniffies && photo.sniffiesFile != null) {
-            return sniffies.sendSavedPhoto(target.conversationId, target.userId, photo.sniffiesFile)
+            return activeSniffies.sendSavedPhoto(target.conversationId, target.userId, photo.sniffiesFile)
         }
         if (target.source == Source.grindr && photo.grindrMediaId != null) {
             return grindr.sendDrawerPhoto(target.conversationId, target.userId, photo.grindrMediaId)
@@ -1131,17 +1303,17 @@ class AppModel(context: Context) {
 
     suspend fun sendCommunityPhoto(context: Context, uri: android.net.Uri, caption: String) {
         val jpeg = ImagePrep.jpeg(context, uri)
-        sniffies.sendCommunityPhoto(jpeg, caption)
+        activeSniffies.sendCommunityPhoto(jpeg, caption)
         refreshCommunitySuspend()
     }
 
     suspend fun sendDrawerPhotoToCommunity(photo: DrawerPhoto, caption: String) {
         if (photo.sniffiesFile != null) {
-            sniffies.sendSavedCommunityPhoto(photo.sniffiesFile, caption)
+            activeSniffies.sendSavedCommunityPhoto(photo.sniffiesFile, caption)
         } else {
             val url = photo.urls.firstOrNull() ?: throw ApiError(400, "That photo is unavailable.")
             val data = fetchPhotoData(url)
-            sniffies.sendCommunityPhoto(ImagePrep.jpeg(data), caption)
+            activeSniffies.sendCommunityPhoto(ImagePrep.jpeg(data), caption)
         }
         refreshCommunitySuspend()
     }

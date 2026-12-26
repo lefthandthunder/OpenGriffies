@@ -280,7 +280,7 @@ class SniffiesClient(session: SniffiesSession?, private val persist: (SniffiesSe
         try {
             refreshAccount()
         } catch (e: ApiError) {
-            if (e.status == 401) {
+            if (e.status == 401 || e.status == 403) {
                 session = null
                 persist(null)
                 throw ApiError(401, "Sniffies did not accept the browser sign-in. Try again.")
@@ -766,6 +766,80 @@ class SniffiesClient(session: SniffiesSession?, private val persist: (SniffiesSe
     suspend fun block(userId: String) {
         if (!IDs.isSniffies(userId)) throw ApiError(400, "Unknown profile.")
         requireOK(api("POST", "/api/blocking/block-user", JSONObject().put("userId", userId)), setOf(200, 201, 204))
+    }
+
+    /** Log out on Sniffies too, then forget the session. Anonymous profiles are deleted on log out. */
+    suspend fun endSession() {
+        if (session?.signedIn == true) {
+            try {
+                api("PUT", "/api/user/logout", JSONObject())
+            } catch (e: Exception) {
+                // Best effort: always forget the local session.
+            }
+        }
+        logout()
+    }
+
+    /**
+     * The blocked-pair list (blocked user ids) for this account, from /api/blocking/get-batch.
+     * Sniffies calls these records blocked user pairs. Paginates with each batch's newest timestamp.
+     */
+    suspend fun blockedUserIds(): List<String> {
+        val ids = LinkedHashSet<String>()
+        fun addId(value: Any?) {
+            val text = value as? String ?: return
+            if (IDs.isSniffies(text)) ids.add(text)
+        }
+        var earliest = utcNow()
+        var pages = 0
+        while (pages < 60) {
+            val result = requireOK(
+                api("POST", "/api/blocking/get-batch", JSONObject().put("earliestLoadedTimestamp", earliest)),
+            )
+            val data = result.json() ?: break
+            val pairs = data.obj("blockedUserPairs") ?: data.obj("blockedVisitorPairs")
+            val direct = pairs?.optJSONArray("blockedUserList")
+            if (direct != null) {
+                for (i in 0 until direct.length()) {
+                    val item = direct.opt(i)
+                    if (item is JSONObject) addId(item.str("userId") ?: item.str("_id") ?: item.str("blockedUserId")) else addId(item)
+                }
+            }
+            val batch = data.obj("blockedUserList")
+            val items = batch?.objs("blockedUserItems") ?: emptyList()
+            for (item in items) addId(item.str("userId") ?: item.str("_id") ?: item.str("blockedUserId"))
+            val partials = batch?.objs("partialUsers") ?: emptyList()
+            for (person in partials) addId(person.str("_id") ?: person.str("userId"))
+            if (batch?.opt("allBlockedUsersFetched") == true || items.isEmpty()) break
+            val last = items.last().str("createdAt") ?: break
+            if (last == earliest) break
+            earliest = last
+            pages++
+        }
+        if (ids.isEmpty()) {
+            // Fallback: the inbox payload also carries the blocked pair list.
+            try {
+                val result = requireOK(api("GET", "/api/v2/post-authentication/chat-data"))
+                val data = result.json()
+                val pairs = data?.obj("blockedVisitorPairs") ?: data?.obj("blockedUserPairs")
+                val list = pairs?.optJSONArray("blockedUserList")
+                if (list != null) {
+                    for (i in 0 until list.length()) {
+                        val item = list.opt(i)
+                        if (item is JSONObject) addId(item.str("userId") ?: item.str("_id") ?: item.str("blockedUserId")) else addId(item)
+                    }
+                }
+            } catch (e: Exception) {
+                // Keep the empty list.
+            }
+        }
+        return ids.toList()
+    }
+
+    private fun utcNow(): String {
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US)
+        fmt.timeZone = java.util.TimeZone.getTimeZone("UTC")
+        return fmt.format(java.util.Date())
     }
 
     // MARK: Photo drawer and chat photos

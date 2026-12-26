@@ -160,6 +160,32 @@ actor SniffiesClient {
         throw ApiError(status: 502, message: "Sniffies did not accept the login.")
     }
 
+    /// Adopt cookies from a real browser (for example the in-app WebView anonymous setup).
+    func loginWithCookies(cookies: [String: String], email: String) async throws {
+        var jar: [String: String] = [:]
+        for (key, value) in cookies where !key.isEmpty && !value.isEmpty { jar[key] = value }
+        guard jar["access_token"] != nil, IDs.isSniffies(jar["id"]) else {
+            throw ApiError(status: 401, message: "Sniffies did not finish the browser sign-in. Try again.")
+        }
+        let clean = email.trimmingCharacters(in: .whitespaces)
+        let fresh = SniffiesSession(
+            jar: jar, apiHost: Self.loginHosts[0], email: clean.isEmpty ? "Sniffies account" : clean,
+            ownLoc: nil, country: "US", units: "imperial"
+        )
+        resetCaches()
+        session = fresh
+        persist(fresh)
+        do {
+            _ = try await currentUser()
+        } catch let error as ApiError where error.status == 401 || error.status == 403 {
+            session = nil
+            persist(nil)
+            throw ApiError(status: 401, message: "Sniffies did not accept the browser sign-in. Try again.")
+        } catch {
+            // Network errors leave the session in place; the grid will retry.
+        }
+    }
+
     func logout() {
         session = nil
         resetCaches()
@@ -1187,6 +1213,70 @@ actor SniffiesClient {
     func block(_ userId: String) async throws {
         guard IDs.isSniffies(userId) else { throw ApiError(status: 400, message: "Unknown profile.") }
         _ = try requireOK(try await api("POST", "/api/blocking/block-user", body: ["userId": userId]), [200, 201, 204])
+    }
+
+    /// Log out on Sniffies too, then forget the session. Anonymous profiles are deleted on log out.
+    func endSession() async {
+        if session?.signedIn == true {
+            _ = try? await api("PUT", "/api/user/logout", body: JSONObject())
+        }
+        logout()
+    }
+
+    /// Blocked-pair user ids for this account, from /api/blocking/get-batch.
+    func blockedUserIds() async throws -> [String] {
+        var ids: [String] = []
+        var seen = Set<String>()
+        let add: (Any?) -> Void = { value in
+            guard let text = value as? String, IDs.isSniffies(text), !seen.contains(text) else { return }
+            seen.insert(text)
+            ids.append(text)
+        }
+        var earliest = Self.utcNow()
+        var pages = 0
+        while pages < 60 {
+            let result = try requireOK(
+                try await api("POST", "/api/blocking/get-batch", body: ["earliestLoadedTimestamp": earliest])
+            )
+            guard let data = JSON.object(result.data) else { break }
+            let pairs = data.obj("blockedUserPairs") ?? data.obj("blockedVisitorPairs")
+            for item in pairs?.arr("blockedUserList") ?? [] {
+                if let person = item as? JSONObject {
+                    add(person.str("userId") ?? person.str("_id") ?? person.str("blockedUserId"))
+                } else {
+                    add(item)
+                }
+            }
+            let batch = data.obj("blockedUserList")
+            let items = batch?.objs("blockedUserItems") ?? []
+            for item in items { add(item.str("userId") ?? item.str("_id") ?? item.str("blockedUserId")) }
+            for person in batch?.objs("partialUsers") ?? [] { add(person.str("_id") ?? person.str("userId")) }
+            if batch?["allBlockedUsersFetched"] as? Bool == true || items.isEmpty { break }
+            guard let last = items.last?.str("createdAt"), last != earliest else { break }
+            earliest = last
+            pages += 1
+        }
+        if ids.isEmpty {
+            // Fallback: the inbox payload also carries the blocked pair list.
+            if let result = try? await api("GET", "/api/v2/post-authentication/chat-data"),
+               let data = JSON.object(result.data) {
+                let pairs = data.obj("blockedVisitorPairs") ?? data.obj("blockedUserPairs")
+                for item in pairs?.arr("blockedUserList") ?? [] {
+                    if let person = item as? JSONObject {
+                        add(person.str("userId") ?? person.str("_id") ?? person.str("blockedUserId"))
+                    } else {
+                        add(item)
+                    }
+                }
+            }
+        }
+        return ids
+    }
+
+    private static func utcNow() -> String {
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fmt.string(from: Date())
     }
 
     // MARK: Your profile (server.py fetch_sniffies_me_profile / update_sniffies_profile)

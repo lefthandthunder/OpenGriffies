@@ -216,6 +216,14 @@ struct Profile: Identifiable {
     var longitude: Double? = nil
 }
 
+/// One Sniffies blocked pair: the blocked user id, plus the profile pulled with the anonymous burner.
+struct BlockedPairProfile: Identifiable {
+    let userId: String
+    var profile: Profile?
+    var error: String?
+    var id: String { userId }
+}
+
 /// Where a profile is, for the map and Get directions screen.
 struct ProfileSpot: Hashable {
     let name: String

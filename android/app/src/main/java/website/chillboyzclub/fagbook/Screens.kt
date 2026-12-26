@@ -81,6 +81,7 @@ import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.coroutines.resume
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -228,6 +229,7 @@ fun SignInCard(model: AppModel, source: Source, onEditProfile: (() -> Unit)? = n
     var info by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val signedInAs = if (source == Source.sniffies) model.sniffiesEmail else model.grindrEmail
+    val anonOn = source == Source.sniffies && model.anonymousMode
 
     if (browser) {
         BrowserSignInDialog(
@@ -267,7 +269,10 @@ fun SignInCard(model: AppModel, source: Source, onEditProfile: (() -> Unit)? = n
             )
             Text(source.label, color = CB.text, fontWeight = FontWeight.Bold)
         }
-        if (signedInAs != null) {
+        if (anonOn) {
+            Text("Anonymous mode is on. Signed in as Anonymous burner.", color = CB.blue, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text("Your main Sniffies account is signed out for now. Turn off Anonymous mode below to return to it. Save people you want to keep as favorites.", color = CB.muted, fontSize = 12.sp)
+        } else if (signedInAs != null) {
             Text("Signed in as $signedInAs", color = CB.muted, fontSize = 14.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (source == Source.sniffies && onEditProfile != null) {
@@ -536,6 +541,111 @@ fun BrowserSignInDialog(
         }
     }
 }
+
+/** True when a Sniffies access_token belongs to an anonymous profile. */
+fun isAnonymousSniffiesToken(token: String?): Boolean {
+    if (token.isNullOrEmpty()) return false
+    val parts = token.split(".")
+    if (parts.size < 2) return false
+    return try {
+        var raw = parts[1].replace('-', '+').replace('_', '/')
+        while (raw.length % 4 != 0) raw += "="
+        val bytes = android.util.Base64.decode(raw, android.util.Base64.DEFAULT)
+        val data = org.json.JSONObject(String(bytes, Charsets.UTF_8))
+        data.optString("accountType").equals("anonymous", ignoreCase = true)
+    } catch (e: Exception) {
+        false
+    }
+}
+
+/** A real browser page that makes a Sniffies anonymous profile (age check and shape captcha). */
+@Composable
+fun AnonymousSetupDialog(
+    onCookies: (Map<String, String>) -> Unit,
+    onClose: () -> Unit,
+) {
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(Modifier.fillMaxSize().background(CB.background)) {
+            Row(
+                Modifier.fillMaxWidth().padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "Create anonymous burner",
+                    color = CB.text,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(onClick = onClose) { Text("Close") }
+            }
+            Text(
+                "Tap Use Anonymously on the page. Pick your birth year, confirm you are 18 or older, and finish the shape check. This screen closes by itself when the burner is ready.",
+                color = CB.muted,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 10.dp),
+            )
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.databaseEnabled = true
+                        // A plain Chrome user agent, so Cloudflare does not treat it as a WebView.
+                        settings.userAgentString = settings.userAgentString.replace(" wv", "")
+                        CookieManager.getInstance().setAcceptCookie(true)
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        CookieManager.getInstance().removeAllCookies(null)
+                        CookieManager.getInstance().flush()
+                        webViewClient = WebViewClient()
+                        webChromeClient = WebChromeClient()
+                        loadUrl("https://sniffies.com/")
+                        webView = this
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            )
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val jar = sniffiesWebCookies()
+            val view = webView
+            if (view != null && idsValid(jar) && isAnonymousSniffiesToken(jar["access_token"])) {
+                // The burner exists before the shape check. Wait until the captcha and age gate are gone.
+                val ready = kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+                    view.evaluateJavascript(
+                        "(function(){var t=((document.body&&document.body.innerText)||'').toLowerCase();" +
+                            "return !(t.indexOf('verify you')>=0||t.indexOf('when were you born')>=0||" +
+                            "t.indexOf('use anonymously')>=0||t.indexOf('drag and drop')>=0||t.indexOf('age check')>=0);})()",
+                    ) { value -> cont.resume(value == "true") }
+                }
+                if (ready) {
+                    CookieManager.getInstance().flush()
+                    onCookies(jar)
+                    break
+                }
+            }
+            delay(1000)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            webView?.let { view ->
+                view.stopLoading()
+                view.destroy()
+            }
+            webView = null
+        }
+    }
+}
+
+private fun idsValid(jar: Map<String, String>): Boolean =
+    jar["access_token"] != null && IDs.isSniffies(jar["id"])
 
 // MARK: Nearby grid
 
