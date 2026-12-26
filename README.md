@@ -4,9 +4,25 @@
 
 ![fagbook — Sniffies + Grindr. One grid.](images/hero.png)
 
-fagbook is an unofficial mobile client for Sniffies and Grindr. Sign in to one
-network or both. See both on one grid. Read and send chats, places and community
-posts from one app. It is not affiliated with Sniffies or Grindr.
+fagbook is an unofficial mobile client for Sniffies and Grindr that unlocks and ads a handful of both previously pay-walled features as well as a few new ones. We are not affiliated with Sniffies or Grindr.
+
+Features included - **no membership required** :
+**Grindr**
+- Unlimited Profiles
+- Full Viewed Me unlocked
+- Read receipts
+- More Filtering Options
+- IOS widgets for random stats, as well as recent chats
+- Location Spoofing
+
+**Sniffies**
+- Read receipts
+- More Filtering Options
+- The ability to create an anon account to swap to at anytime
+- See who blocked you **this feature is reliant on the previous, as it has to pull UIDs and then find the accounts which it cant do on your account since you are blocked**
+- Save profiles locally that persist even if the user deletes or blocks
+- Location Spoofing
+
 
 ## Download
 
@@ -28,49 +44,7 @@ Install guides:
 The iPhone app is not on the App Store. The IPA file is unsigned, so you must
 sign it with an Apple ID and a computer tool such as Sideloadly or AltStore.
 The Android app is not on Google Play. Install the APK directly on the phone.
-
-## What is new in 0.4.0
-
-- **One app for both networks**: iPhone and Android now have the same features.
-- **Online glow**: an online person's name or header glows soft light green.
-  There is no dot or other online marker.
-- **Tiny network logos**: a very small Sniffies or Grindr logo marks each
-  profile. Turn **Show network logos** off to use plain small text instead.
-- **Age filter slider**: pick the youngest and oldest age with a two-thumb
-  slider.
-- **Grindr recent views**: see who viewed your profile, with locked previews
-  that match profiles already loaded on your grid or chats.
-- **Profile location card**: open a map of the profile's shared or approximate
-  location and get directions.
-- **Home screen widgets**: Inbox, Chats, FAG logo and Recap widgets, with four
-  themes (Steel, Tactical, Leather, Crimson).
-- **Stay active in the background**: keep chats polling for alerts and widgets
-  while the app is not on screen.
-- **Message alerts**: Bark alerts now have an option to hide message text.
-- **Grindr SMS sign-in**: finish a Grindr sign-in with the code Grindr texts.
-
-## What the app does
-
-- **Nearby**: Sniffies and Grindr profiles in one grid, nearest first. Filters
-  for photo, online, network, age, distance, height, weight, body, position and
-  tribes.
-- **Profile**: photos, about text, stats and tags, Message and Block, plus a
-  location card with a map and directions.
-- **Chats**: both inboxes merged, newest first, with unread badges.
-- **Chat**: text and photo messages, seen receipts, send a first message. Send
-  photos from the phone library on both networks.
-- **Places**: Sniffies places nearby, place pages, who is there, Place Wall and
-  directions.
-- **Community**: the Sniffies global chat for your area.
-- **Recent views**: Grindr profiles that viewed you, with matchable locked
-  previews.
-- **Accounts**: sign-in and sign-out for each network, live location, choose a
-  location on a map, default account location, privacy mode (blur photos),
-  widget theme, network logo toggle, background mode, Bark message alerts, Away
-  AI replies, a per-chat AI toggle, and Sniffies profile editing.
-- **Harem**: save profiles locally. UID, photos and info persist after a block,
-  and after you sign in to a new account.
-
+ 
 Sign-ins are stored on the phone only: in the iPhone Keychain on iOS, and in
 the app's private storage on Android. AI keys you add stay on the phone too.
 
