@@ -1,0 +1,953 @@
+package website.chillboyzclub.fagbook
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.SecureRandom
+import java.util.TimeZone
+import java.util.UUID
+
+class GrindrSession(
+    var email: String,
+    var profileId: String,
+    var sessionId: String,
+    var authToken: String,
+    var device: String,
+    var exp: Int,
+    var geohash: String,
+) {
+    val signedIn: Boolean get() = sessionId.length >= 20 && authToken.length >= 8 && device.contains(";")
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("email", email)
+        .put("profileId", profileId)
+        .put("sessionId", sessionId)
+        .put("authToken", authToken)
+        .put("device", device)
+        .put("exp", exp)
+        .put("geohash", geohash)
+
+    companion object {
+        fun fromJson(text: String): GrindrSession? = try {
+            val o = JSONObject(text)
+            GrindrSession(
+                email = o.optString("email"),
+                profileId = o.optString("profileId"),
+                sessionId = o.optString("sessionId"),
+                authToken = o.optString("authToken"),
+                device = o.optString("device"),
+                exp = o.optInt("exp"),
+                geohash = o.optString("geohash"),
+            )
+        } catch (e: Exception) {
+            null
+        }
+    }
+}
+
+/** Grindr wants the account's phone number checked by text message before it gives out a session. */
+class GrindrVerificationNeeded(val profileId: String) :
+    Exception("Grindr needs to verify this account by text message. Enter the phone number for the account.")
+
+private data class PendingVerification(
+    val email: String,
+    val password: String,
+    val device: String,
+    val profileId: String,
+)
+
+/** Port of the Grindr half of chillboyz's server.py. */
+class GrindrClient(session: GrindrSession?, private val persist: (GrindrSession?) -> Unit) {
+    companion object {
+        const val origin = "https://grindr.mobi"
+        const val userAgent = "grindr3/26.25.0.197500;197500;Free;Android 14;Pixel 8;Google"
+
+        fun photoURLs(hash: String, large: Boolean = false): List<String> {
+            val thumb = "https://cdns.grindr.com/images/thumb/320x320/$hash"
+            val full = "https://cdns.grindr.com/images/profile/1024x1024/$hash"
+            return if (large) listOf(full, thumb) else listOf(thumb, full)
+        }
+
+        /** True when Grindr says the account must pass a phone check first. */
+        private fun verificationRequired(data: JSONObject): Boolean {
+            val code = JSONValue.number(data.raw("code"))?.toInt() ?: -1
+            val message = (data.str("message") ?: data.str("title") ?: data.str("type") ?: "").lowercase()
+            return code == 30 || message.contains("verification_required") || message.contains("verification required")
+        }
+
+        private fun digitsOnly(text: String): String = text.filter { it in '0'..'9' }
+
+        private fun smsMessage(result: HttpResult): String {
+            if (result.looksBlocked) return "Grindr's network check refused the request from this phone."
+            val data = result.json()
+            val message = data?.str("message") ?: ""
+            if (message.isNotEmpty()) return message
+            if (result.status == 401 || result.status == 403) return "Grindr did not accept that phone number or code."
+            return "Grindr did not accept the request (${result.status})."
+        }
+    }
+
+    @Volatile
+    private var session: GrindrSession? = if (session?.signedIn == true) session else null
+    private val removed = java.util.Collections.synchronizedSet(HashSet<String>())
+    /** The sign-in that asked for phone verification, kept until the code is checked. */
+    @Volatile
+    private var pendingVerification: PendingVerification? = null
+
+    val signedIn: Boolean get() = session?.signedIn == true
+    val email: String? get() = session?.email
+    val profileId: String get() = session?.profileId ?: ""
+    val savedGeohash: String? get() = session?.geohash?.takeIf { Geohash.isValid(it) }
+
+    // MARK: Requests
+
+    private fun newDevice(): String {
+        val bytes = ByteArray(8)
+        SecureRandom().nextBytes(bytes)
+        val hex = bytes.joinToString("") { String.format("%02x", it) }
+        return "$hex;GLOBAL;2;8026152960;2400x1080;${UUID.randomUUID().toString().lowercase()}"
+    }
+
+    private fun headers(device: String, sessionId: String?, realDevice: Boolean, contentType: String?): List<Pair<String, String>> {
+        val list = ArrayList<Pair<String, String>>()
+        if (realDevice) list.add("requirerealdeviceinfo" to "true")
+        if (sessionId != null) list.add("authorization" to "Grindr3 $sessionId")
+        list.add("l-time-zone" to TimeZone.getDefault().id)
+        if (sessionId != null) list.add("l-grindr-roles" to "[FREE]")
+        list.add("l-device-info" to device)
+        list.add("accept" to "application/json")
+        list.add("user-agent" to userAgent)
+        list.add("l-locale" to "en_US")
+        list.add("accept-language" to "en-US")
+        if (contentType != null) list.add("content-type" to contentType)
+        return list
+    }
+
+    private suspend fun raw(
+        method: String,
+        path: String,
+        body: JSONObject? = null,
+        bytes: Pair<ByteArray, String>? = null,
+        device: String,
+        sessionId: String?,
+        realDevice: Boolean = false,
+    ): HttpResult {
+        val url = HTTP.url(origin, path)
+        val payload = bytes?.first ?: body?.toString()?.toByteArray(Charsets.UTF_8)
+        val contentType = bytes?.second ?: if (payload == null) null else "application/json; charset=utf-8"
+        return HTTP.send(
+            method, url,
+            headers(device, sessionId, realDevice, contentType),
+            payload, "Grindr",
+        )
+    }
+
+    /** Signed-in call. Renews the session first when it is about to expire, and once on a 401. */
+    private suspend fun call(
+        method: String,
+        path: String,
+        body: JSONObject? = null,
+        bytes: Pair<ByteArray, String>? = null,
+    ): HttpResult {
+        refreshIfNeeded()
+        val current = session ?: throw ApiError(401, "Sign in to Grindr.")
+        var result = raw(method, path, body, bytes, current.device, current.sessionId)
+        if (result.status == 401) {
+            refreshIfNeeded(force = true)
+            val renewed = session ?: throw ApiError(401, "Sign in to Grindr.")
+            result = raw(method, path, body, bytes, renewed.device, renewed.sessionId)
+        }
+        return result
+    }
+
+    private fun errorMessage(result: HttpResult): String {
+        if (result.looksBlocked) return "Grindr's network check refused the request from this phone."
+        val data = result.json()
+        if (data != null) {
+            val message = data.str("message") ?: data.str("title") ?: ""
+            if (verificationRequired(data)) {
+                return "Grindr needs to verify this account by text message."
+            }
+            if (message.uppercase().replace(" ", "_") == "INVALID_INPUT_PARAMETERS") {
+                return "That Grindr email or password was not accepted."
+            }
+            if (message == "ACCOUNT_BANNED") {
+                return "Grindr blocked the sign-in. Open the official app once, then try again."
+            }
+            if (data.str("type") == "urn:gr:err:geo_hash_decode") {
+                return "Grindr needs a location. Turn on Live location."
+            }
+        }
+        if (result.status == 401 || result.status == 403) return "Grindr asked you to sign in again."
+        return "Grindr did not accept the request (${result.status})."
+    }
+
+    private fun requireOK(result: HttpResult, ok: Set<Int> = setOf(200)): HttpResult {
+        if (!ok.contains(result.status)) {
+            throw ApiError(if (result.status == 0) 502 else result.status, errorMessage(result))
+        }
+        return result
+    }
+
+    private fun jwtExp(token: String): Int {
+        val parts = token.split(".")
+        if (parts.size < 2) return 0
+        var part = parts[1].replace('-', '+').replace('_', '/')
+        part += "=".repeat((4 - part.length % 4) % 4)
+        return try {
+            val data = android.util.Base64.decode(part, android.util.Base64.DEFAULT)
+            val claims = JSONObject(String(data, Charsets.UTF_8))
+            (JSONValue.number(claims.opt("exp")) ?: 0.0).toInt()
+        } catch (e: Exception) {
+            0
+        }
+    }
+
+    private fun store(email: String, data: JSONObject, device: String) {
+        val sessionId = data.str("sessionId")
+        val authToken = data.str("authToken")
+        if (sessionId == null || authToken == null) throw ApiError(502, "Grindr did not return a session.")
+        val fresh = GrindrSession(
+            email = email,
+            profileId = data.digits("profileId") ?: session?.profileId ?: "",
+            sessionId = sessionId,
+            authToken = authToken,
+            device = device,
+            exp = jwtExp(sessionId),
+            geohash = if (session?.email.equals(email, ignoreCase = true)) (session?.geohash ?: "") else "",
+        )
+        session = fresh
+        persist(fresh)
+    }
+
+    // MARK: Sign-in
+
+    suspend fun login(email: String, password: String) {
+        val clean = email.trim()
+        if (!clean.contains("@") || clean.length > 200 || clean.any { it.isWhitespace() }) {
+            throw ApiError(400, "Enter the email on the Grindr account.")
+        }
+        if (password.isEmpty() || password.length > 200) {
+            throw ApiError(400, "Enter the password.")
+        }
+        val device = if (session?.email.equals(clean, ignoreCase = true)) (session?.device ?: newDevice()) else newDevice()
+        val body = JSONObject()
+            .put("email", clean)
+            .put("password", password)
+            .put("token", JSONObject.NULL)
+            .put("geohash", JSONObject.NULL)
+        pendingVerification = null
+        val result = raw("POST", "/v8/sessions", body, device = device, sessionId = null, realDevice = true)
+        if (result.status == 403) {
+            val err = result.json()
+            if (err != null && verificationRequired(err)) {
+                val profileId = err.digits("profileId")
+                    ?: throw ApiError(403, "Grindr needs to verify this account by text message. Open the official app once to verify it, then try again.")
+                pendingVerification = PendingVerification(clean, password, device, profileId)
+                throw GrindrVerificationNeeded(profileId)
+            }
+        }
+        val data = if (result.status == 200 && !result.looksBlocked) result.json() else null
+        if (data == null) {
+            val status = if (result.status == 401 || result.status == 403) 401 else 502
+            throw ApiError(status, errorMessage(result))
+        }
+        store(clean, data, device)
+        removed.clear()
+    }
+
+    // MARK: Phone verification
+
+    /** Ask Grindr to text a code to the phone number on the account. */
+    suspend fun sendVerificationCode(countryCode: String, phoneNumber: String): String {
+        val pending = pendingVerification
+            ?: throw ApiError(400, "Sign in with the Grindr email and password first.")
+        val country = digitsOnly(countryCode)
+        val number = digitsOnly(phoneNumber)
+        if (country.length !in 1..4) throw ApiError(400, "Enter the phone country code, for example 1.")
+        if (number.length !in 6..15) throw ApiError(400, "Enter the phone number for the Grindr account.")
+        val body = JSONObject().put("country_code", country).put("phone_number", number)
+        val result = raw(
+            "POST", "/v4/sms/verification/${pending.profileId}/sendcode", body,
+            device = pending.device, sessionId = null, realDevice = true,
+        )
+        val data = result.json()
+        if (result.status != 200 || data == null) {
+            throw ApiError(if (result.status == 0) 502 else result.status, smsMessage(result))
+        }
+        val message = data.str("message") ?: ""
+        return if (message.isEmpty()) "Code sent. Check the text messages on that phone." else message
+    }
+
+    /** Check the code Grindr texted, then finish the sign-in with the saved email and password. */
+    suspend fun verifyCode(countryCode: String, phoneNumber: String, entered: String) {
+        val pending = pendingVerification
+            ?: throw ApiError(400, "Sign in with the Grindr email and password first.")
+        val country = digitsOnly(countryCode)
+        val number = digitsOnly(phoneNumber)
+        val code = entered.trim()
+        if (country.length !in 1..4 || number.length !in 6..15) {
+            throw ApiError(400, "Enter the phone country code and number again.")
+        }
+        if (code.isEmpty() || code.length > 10) throw ApiError(400, "Enter the code from the text message.")
+        val body = JSONObject()
+            .put("country_code", country)
+            .put("phone_number", number)
+            .put("code", code)
+        val result = raw(
+            "POST", "/v4/sms/verification/${pending.profileId}/verifycode", body,
+            device = pending.device, sessionId = null, realDevice = true,
+        )
+        if (result.status != 200) {
+            throw ApiError(if (result.status == 0) 502 else result.status, smsMessage(result))
+        }
+        val signInBody = JSONObject()
+            .put("email", pending.email)
+            .put("password", pending.password)
+            .put("token", JSONObject.NULL)
+            .put("geohash", JSONObject.NULL)
+        val signIn = raw("POST", "/v8/sessions", signInBody, device = pending.device, sessionId = null, realDevice = true)
+        val signInData = signIn.json()
+        if (signIn.status != 200 || signIn.looksBlocked || signInData == null || signInData.str("sessionId") == null) {
+            if (signInData != null && verificationRequired(signInData)) {
+                throw ApiError(403, "Grindr still needs a phone check on this account. Open the official app once to finish it, then try again.")
+            }
+            throw ApiError(if (signIn.status == 401 || signIn.status == 403) 401 else 502, errorMessage(signIn))
+        }
+        removed.clear()
+        pendingVerification = null
+        store(pending.email, signInData, pending.device)
+    }
+
+    fun clearVerification() {
+        pendingVerification = null
+    }
+
+    fun logout() {
+        session = null
+        removed.clear()
+        pendingVerification = null
+        persist(null)
+    }
+
+    private suspend fun refreshIfNeeded(force: Boolean = false) {
+        val current = session
+        if (current == null || !current.signedIn) throw ApiError(401, "Sign in to Grindr.")
+        if (!force && current.exp > System.currentTimeMillis() / 1000 + 90) return
+        val body = JSONObject()
+            .put("email", current.email)
+            .put("authToken", current.authToken)
+            .put("token", JSONObject.NULL)
+            .put("geohash", JSONObject.NULL)
+        val result = raw("POST", "/v8/sessions", body, device = current.device, sessionId = null, realDevice = true)
+        val data = result.json()
+        if (result.status != 200 || data == null || data.str("sessionId") == null) {
+            throw ApiError(401, "Grindr asked you to sign in again.")
+        }
+        store(current.email, data, current.device)
+    }
+
+    // MARK: Location
+
+    suspend fun moveAccount(geohash: String) {
+        requireOK(call("PUT", "/v4/location", JSONObject().put("geohash", geohash)), setOf(200, 201, 204))
+        rememberGeohash(geohash)
+    }
+
+    private fun rememberGeohash(geohash: String) {
+        if (!Geohash.isValid(geohash)) return
+        synchronized(this) {
+            val current = session ?: return
+            if (current.geohash == geohash) return
+            current.geohash = geohash
+            persist(current)
+        }
+    }
+
+    // MARK: Grid
+
+    private fun primaryHash(person: JSONObject): String? {
+        for (key in listOf("profileImageMediaHash", "mediaHash", "primaryMediaHash")) {
+            val value = person.str(key)
+            if (IDs.isGrindrHash(value)) return value
+        }
+        person.str("primaryImageUrl")?.let { url ->
+            val name = try { java.net.URL(url).path.substringAfterLast('/') } catch (e: Exception) { null }
+            if (IDs.isGrindrHash(name)) return name
+        }
+        return person.strList("photoMediaHashes").firstOrNull { IDs.isGrindrHash(it) }
+    }
+
+    private fun miles(person: JSONObject): Double? {
+        val meters = JSONValue.bounded(person.raw("distanceMeters") ?: person.raw("distance"), 0.0, 20_000_000.0)
+            ?: return null
+        return Math.round(meters / 1609.344 * 10) / 10.0
+    }
+
+    suspend fun grid(geohash: String, filters: GridFilters = GridFilters()): List<Card> {
+        val params = ArrayList<Pair<String, String>>()
+        params.add("nearbyGeoHash" to geohash)
+        params.add("pageNumber" to "1")
+        if (filters.onlineOnly) params.add("onlineOnly" to "true")
+        if (filters.photoOnly) params.add("photoOnly" to "true")
+        if (filters.ageActive) {
+            params.add("ageMin" to filters.ageMin.toString())
+            params.add("ageMax" to filters.ageMax.toString())
+        }
+        filters.heightMinCm?.let { params.add("heightCmMin" to it.toString()) }
+        filters.heightMaxCm?.let { params.add("heightCmMax" to it.toString()) }
+        filters.weightMinKg?.let { params.add("weightGramsMin" to Math.round(it * 1000).toString()) }
+        filters.weightMaxKg?.let { params.add("weightGramsMax" to Math.round(it * 1000).toString()) }
+        Choices.ids(Choices.bodies, filters.bodies).takeIf { it.isNotEmpty() }?.let { params.add("bodyTypes" to it.joinToString(",")) }
+        Choices.ids(Choices.positions, filters.positions).takeIf { it.isNotEmpty() }?.let { params.add("sexualPositions" to it.joinToString(",")) }
+        Choices.ids(Choices.tribes, filters.tribes).takeIf { it.isNotEmpty() }?.let { params.add("tribes" to it.joinToString(",")) }
+        val path = HTTP.url("", "/v4/cascade", params)
+        val result = requireOK(call("GET", path))
+        val data = result.json() ?: throw ApiError(502, "Grindr returned an unreadable grid.")
+        rememberGeohash(geohash)
+        val hidden = HashSet<String>()
+        val hiddenArr = data.optJSONArray("hiddenProfiles")
+        if (hiddenArr != null) {
+            for (i in 0 until hiddenArr.length()) {
+                val v = hiddenArr.opt(i)
+                when (v) {
+                    is Number -> hidden.add(v.toLong().toString())
+                    is String -> hidden.add(v)
+                }
+            }
+        }
+        val seen = HashSet<String>()
+        val cards = ArrayList<Card>()
+        for (item in data.objs("items")) {
+            val kind = item.str("type")
+            if (!kind.isNullOrEmpty() && !kind.lowercase().contains("profile")) continue
+            val person = item.obj("data") ?: item
+            val pid = person.digits("profileId") ?: continue
+            if (hidden.contains(pid) || removed.contains(pid) || !seen.add(pid)) continue
+            val until = Dates.parse(person.raw("onlineUntil"))
+            val online = if (until != null) until.time > System.currentTimeMillis() else filters.onlineOnly
+            cards.add(
+                Card(
+                    id = "g:$pid",
+                    source = Source.grindr,
+                    name = (person.str("displayName") ?: "").trim().take(40),
+                    age = JSONValue.age(person.raw("age")),
+                    distanceMiles = miles(person),
+                    online = online,
+                    photo = primaryHash(person)?.let { photoURLs(it) } ?: emptyList(),
+                    blurb = (person.str("aboutMe") ?: "").trim().take(400),
+                    traits = TraitParsing.grindr(person),
+                ),
+            )
+        }
+        return cards
+    }
+
+    // MARK: Inbox
+
+    private fun previewText(preview: JSONObject): String {
+        if (preview.opt("unsent") == true) return ""
+        val text = preview.str("text")?.trim()
+        if (!text.isNullOrEmpty()) return text.take(180)
+        return when (preview.str("type") ?: "") {
+            "Image", "ExpiringImage" -> "Photo"
+            "Video", "PrivateVideo" -> "Video"
+            "Audio" -> "Audio"
+            "Location" -> "Location"
+            "Giphy" -> "GIF"
+            "Gaymoji" -> "Sticker"
+            "Album", "ExpiringAlbum", "ExpiringAlbumV2" -> "Album"
+            else -> ""
+        }
+    }
+
+    suspend fun conversations(): List<Conversation> {
+        val body = JSONObject()
+            .put("unreadOnly", false)
+            .put("chemistryOnly", false)
+            .put("favoritesOnly", false)
+            .put("rightNowOnly", false)
+            .put("onlineNowOnly", false)
+            .put("distanceMeters", JSONObject.NULL)
+            .put("positions", JSONArray())
+        val result = requireOK(call("POST", "/v4/inbox?page=1", body))
+        val data = result.json() ?: throw ApiError(502, "Grindr returned an unreadable inbox.")
+        val me = session?.profileId ?: ""
+        val items = ArrayList<Conversation>()
+        for (entry in data.objs("entries")) {
+            val person = entry.obj("data") ?: JSONObject()
+            val convoId = person.str("conversationId") ?: continue
+            if (!IDs.isGrindrConversation(convoId)) continue
+            val other = person.objs("participants").firstOrNull { p ->
+                val id = p.digits("profileId")
+                id != null && id != me
+            } ?: continue
+            val otherId = other.digits("profileId") ?: continue
+            val preview = person.obj("preview") ?: JSONObject()
+            val hash = other.str("primaryMediaHash")?.takeIf { IDs.isGrindrHash(it) }
+            val online = Dates.parse(other.raw("onlineUntil"))?.let { it.time > System.currentTimeMillis() } ?: false
+            items.add(
+                Conversation(
+                    conversationId = convoId,
+                    userId = "g:$otherId",
+                    source = Source.grindr,
+                    name = (person.str("name") ?: "").trim().take(40),
+                    age = null,
+                    photo = hash?.let { photoURLs(it) } ?: emptyList(),
+                    online = online,
+                    unread = maxOf(0, (JSONValue.number(person.raw("unreadCount")) ?: 0.0).toInt()),
+                    preview = previewText(preview),
+                    lastAt = Dates.parse(person.raw("lastActivityTimestamp"))?.time,
+                    mine = preview.digits("senderId") == me,
+                ),
+            )
+        }
+        return items
+    }
+
+    // MARK: Threads
+
+    private fun cdnURL(value: Any?): String? {
+        val text = value as? String ?: return null
+        if (text.length > 4000) return null
+        val url = try { java.net.URL(text) } catch (e: Exception) { return null }
+        if (url.protocol != "https" || url.userInfo != null) return null
+        if (url.port != -1 && url.port != 443) return null
+        val host = url.host.lowercase()
+        if (host == "cdns.grindr.com" || host == "cdn.grindr.com") return text
+        val suffix = ".cloudfront.net"
+        if (host.endsWith(suffix)) {
+            val label = host.removeSuffix(suffix)
+            if (label.isNotEmpty() && label.all { it.isLetterOrDigit() || it == '-' }) return text
+        }
+        return null
+    }
+
+    suspend fun thread(conversationId: String): Thread {
+        if (!IDs.isGrindrConversation(conversationId)) throw ApiError(400, "Unknown conversation.")
+        val result = requireOK(call("GET", "/v5/chat/conversation/$conversationId/message"))
+        val data = result.json() ?: throw ApiError(502, "Grindr returned an unreadable chat.")
+        val me = session?.profileId ?: ""
+        val messages = ArrayList<Message>()
+        for (raw in data.objs("messages")) {
+            val id = raw.str("messageId") ?: continue
+            if (id.isEmpty() || id.length > 80) continue
+            val sender = raw.digits("senderId") ?: ""
+            val body = raw.obj("body") ?: JSONObject()
+            val kind = raw.str("type") ?: ""
+            val unsent = raw.opt("unsent") == true
+            var image: List<String> = emptyList()
+            if ((kind == "Image" || kind == "ExpiringImage") && !unsent) {
+                cdnURL(body.raw("url"))?.let { image = listOf(it) }
+            }
+            var text: String? = null
+            if (image.isEmpty() && !unsent) {
+                val clean = (body.str("text") ?: "").trim()
+                text = if (clean.isEmpty()) previewText(JSONObject().put("type", kind)) else clean.take(2000)
+                if (text.isEmpty()) text = null
+            }
+            messages.add(
+                Message(
+                    id = id,
+                    text = text,
+                    image = image,
+                    mine = sender.isNotEmpty() && sender == me,
+                    at = Dates.parse(raw.raw("timestamp"))?.time,
+                ),
+            )
+        }
+        messages.sortBy { it.at ?: Long.MIN_VALUE }
+        // Grindr reports when they last read, not which message. Seen = our latest message at or before it.
+        var seen: String? = null
+        val readAt = Dates.parse(data.raw("lastReadTimestamp"))?.time
+        if (readAt != null) {
+            seen = messages.lastOrNull { it.mine && (it.at ?: Long.MAX_VALUE) <= readAt }?.id
+        }
+        return Thread(messages, seen)
+    }
+
+    private fun otherId(userId: String, conversationId: String?): String? {
+        if (userId.startsWith("g:")) {
+            val id = userId.removePrefix("g:")
+            if (id.isNotEmpty() && id.all { it in '0'..'9' }) return id
+        }
+        val me = session?.profileId ?: ""
+        if (conversationId != null && IDs.isGrindrConversation(conversationId) && me.isNotEmpty()) {
+            val parts = conversationId.split(":")
+            if (parts[0] == me) return parts[1]
+            if (parts[1] == me) return parts[0]
+        }
+        return null
+    }
+
+    /** Send a text. Returns the conversation id. */
+    suspend fun send(conversationId: String?, userId: String, text: String): String? {
+        val clean = text.trim()
+        if (clean.isEmpty()) throw ApiError(400, "Message is empty.")
+        if (clean.length > 2000) throw ApiError(400, "Message is too long.")
+        return deliver(conversationId, userId, "Text", JSONObject().put("text", clean))
+    }
+
+    private suspend fun deliver(conversationId: String?, userId: String, type: String, body: JSONObject): String? {
+        val other = otherId(userId, conversationId) ?: throw ApiError(400, "Unknown profile.")
+        val target = other.toIntOrNull() ?: throw ApiError(400, "Unknown profile.")
+        val payload = JSONObject()
+            .put("type", type)
+            .put("target", JSONObject().put("type", "Direct").put("targetId", target))
+            .put("body", body)
+        val result = call("POST", "/v4/chat/message/send", payload)
+        if (result.status == 403) throw ApiError(403, "Grindr will not deliver a message to that profile.")
+        requireOK(result, setOf(200, 201))
+        val convoId = result.json()?.str("conversationId")
+        if (IDs.isGrindrConversation(convoId)) return convoId
+        session?.profileId?.toIntOrNull()?.let { me ->
+            return "${minOf(me, target)}:${maxOf(me, target)}"
+        }
+        return conversationId
+    }
+
+    /** Upload a JPEG to Grindr's chat media and send it. */
+    suspend fun sendPhoto(conversationId: String?, userId: String, jpeg: ByteArray): String? {
+        val upload = requireOK(call("POST", "/v5/chat/media/upload?takenOnGrindr=false", bytes = jpeg to "image/jpeg"))
+        val mediaId = upload.json()?.let { JSONValue.number(it.opt("mediaId")) }?.toInt() ?: 0
+        if (mediaId <= 0) throw ApiError(502, "Grindr did not accept the photo upload.")
+        // Keep it in your Grindr photo drawer too, as the official app does. Not required to send.
+        try { call("PUT", "/v4/chat/media/drawer/$mediaId") } catch (e: Exception) { /* best effort */ }
+        return deliver(conversationId, userId, "Image", JSONObject().put("mediaId", mediaId))
+    }
+
+    /** Your Grindr photo drawer (GET /v4/chat/media/drawer), newest photos first. */
+    suspend fun drawerPhotos(): List<DrawerPhoto> {
+        val result = call("GET", "/v4/chat/media/drawer")
+        if (result.status != 200) return emptyList()
+        val root = result.json() ?: return emptyList()
+        val items = ArrayList<JSONObject>()
+        // The answer is a list, or an object whose values hold the list.
+        if (result.body.trimStart().startsWith("[")) {
+            val arr = try { JSONArray(result.body) } catch (e: Exception) { null }
+            if (arr != null) for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { items.add(it) }
+        } else {
+            for (key in root.keys()) {
+                val arr = root.optJSONArray(key) ?: continue
+                var got = 0
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { items.add(it); got++ }
+                if (got > 0) break
+            }
+        }
+        val out = ArrayList<DrawerPhoto>()
+        for (item in items) {
+            val mediaId = mediaIdString(item.raw("id")) ?: continue
+            val url = drawerURL(item.raw("url")) ?: continue
+            val ctype = (item.str("contentType") ?: "").substringBefore(";").trim().lowercase()
+            if (ctype.startsWith("video/") || ctype.startsWith("audio/")) continue
+            if (ctype.isNotEmpty() && !ctype.startsWith("image/")) continue
+            if (ctype.isEmpty()) {
+                val path = runCatching { java.net.URL(url).path.lowercase() }.getOrDefault("")
+                if (listOf(".jpg", ".jpeg", ".png", ".webp", ".gif").none { path.endsWith(it) }) continue
+            }
+            val id = "grindr:$mediaId"
+            if (out.any { it.id == id }) continue
+            out.add(DrawerPhoto(id, Source.grindr, listOf(url), grindrMediaId = mediaId))
+        }
+        return out
+    }
+
+    /** Send a photo that is already in your Grindr drawer. */
+    suspend fun sendDrawerPhoto(conversationId: String?, userId: String, mediaId: String): String? {
+        val id = mediaId.toIntOrNull() ?: throw ApiError(400, "Unknown photo.")
+        if (id <= 0) throw ApiError(400, "Unknown photo.")
+        return deliver(conversationId, userId, "Image", JSONObject().put("mediaId", id))
+    }
+
+    private fun mediaIdString(value: Any?): String? {
+        if (value is String) return value.takeIf { it.isNotEmpty() && it.all { c -> c in '0'..'9' } }
+        if (value is Number) {
+            val n = value.toLong()
+            return if (n > 0) n.toString() else null
+        }
+        return null
+    }
+
+    /** Only https Grindr CDN or CloudFront URLs are allowed in the drawer. */
+    private fun drawerURL(value: Any?): String? {
+        val text = value as? String ?: return null
+        if (text.isEmpty() || text.length > 4000) return null
+        val url = try { java.net.URL(text) } catch (e: Exception) { return null }
+        if (url.protocol != "https") return null
+        val host = url.host.lowercase()
+        if (host == "cdns.grindr.com" || host == "cdn.grindr.com") return text
+        val suffix = ".cloudfront.net"
+        if (host.endsWith(suffix)) {
+            val label = host.removeSuffix(suffix)
+            if (label.isNotEmpty() && label.all { it in 'a'..'z' || it in '0'..'9' || it == '-' }) return text
+        }
+        return null
+    }
+
+    // MARK: Profile and blocks
+
+    fun allHashes(person: JSONObject): List<String> {
+        val out = ArrayList<String>()
+        primaryHash(person)?.let { out.add(it) }
+        for (key in listOf("photoMediaHashes", "mediaHashes")) {
+            val arr = person.optJSONArray(key) ?: continue
+            for (i in 0 until arr.length()) {
+                val v = arr.opt(i)
+                val hash = when (v) {
+                    is String -> v
+                    is JSONObject -> v.str("mediaHash")
+                    else -> null
+                }
+                if (IDs.isGrindrHash(hash) && !out.contains(hash)) out.add(hash!!)
+            }
+        }
+        for (media in person.objs("medias")) {
+            val hash = media.str("mediaHash")
+            if (IDs.isGrindrHash(hash) && !out.contains(hash)) out.add(hash!!)
+        }
+        return out.take(12)
+    }
+
+    private fun names(value: Any?, table: Map<Int, String>): List<String> {
+        val list: List<Any?> = when (value) {
+            is JSONArray -> (0 until value.length()).map { value.opt(it) }
+            null -> emptyList()
+            else -> listOf(value)
+        }
+        val out = ArrayList<String>()
+        for (item in list) {
+            val n = JSONValue.number(item) ?: continue
+            val name = table[n.toInt()] ?: continue
+            if (!out.contains(name)) out.add(name)
+        }
+        return out
+    }
+
+    private fun statRows(person: JSONObject, distance: Double?): List<StatRow> {
+        val rows = ArrayList<StatRow>()
+        JSONValue.age(person.raw("age"))?.let { rows.add(StatRow("Age", it.toString())) }
+        JSONValue.bounded(person.raw("height") ?: person.raw("heightCm"), 120.0, 230.0)?.let {
+            rows.add(StatRow("Height", Units.height(it)))
+        }
+        var grams = JSONValue.number(person.raw("weight") ?: person.raw("weightGrams"))
+        if (grams != null) {
+            if (grams > 400) grams /= 1000
+            if (grams in 40.0..320.0) rows.add(StatRow("Weight", Units.weight(grams)))
+        }
+        val bodies = mapOf(1 to "Toned", 2 to "Average", 3 to "Large", 4 to "Muscular", 5 to "Slim", 6 to "Stocky")
+        val positions = mapOf(1 to "Top", 2 to "Bottom", 3 to "Versatile", 4 to "Vers bottom", 5 to "Vers top", 6 to "Side")
+        val tribes = mapOf(
+            1 to "Bear", 2 to "Clean-cut", 3 to "Daddy", 4 to "Discreet", 5 to "Geek", 6 to "Jock",
+            7 to "Leather", 8 to "Otter", 9 to "Poz", 10 to "Rugged", 11 to "Trans", 12 to "Twink", 13 to "Sober",
+        )
+        names(person.raw("bodyType"), bodies).firstOrNull()?.let { rows.add(StatRow("Body type", it)) }
+        names(person.raw("sexualPosition"), positions).firstOrNull()?.let { rows.add(StatRow("Position", it)) }
+        val tribeList = names(person.raw("grindrTribes") ?: person.raw("tribes"), tribes)
+        if (tribeList.isNotEmpty()) rows.add(StatRow("Tribes", tribeList.joinToString(", ")))
+        val ethnicities = mapOf(
+            1 to "Asian", 2 to "Black", 3 to "Latino", 4 to "Middle Eastern", 5 to "Mixed",
+            6 to "Native American", 7 to "White", 8 to "Other", 9 to "South Asian",
+        )
+        val hivStatuses = mapOf(1 to "Negative", 2 to "Negative, on PrEP", 3 to "Positive", 4 to "Positive, undetectable")
+        val ethnicity = optionLabels(person.raw("ethnicity"), ethnicities)
+        if (ethnicity.isNotEmpty()) rows.add(StatRow("Ethnicity", ethnicity.joinToString(", ")))
+        val hiv = optionLabels(person.raw("hivStatus"), hivStatuses)
+        if (hiv.isNotEmpty()) rows.add(StatRow("HIV status", hiv.joinToString(", ")))
+        Units.miles(distance)?.let { rows.add(StatRow("Distance", it)) }
+        return rows
+    }
+
+    /** Read a Grindr field that can hold an id, a label, or a list of either. */
+    private fun optionLabels(value: Any?, table: Map<Int, String>): List<String> {
+        val list: List<Any?> = when (value) {
+            is JSONArray -> (0 until value.length()).map { value.opt(it) }
+            else -> listOf(value)
+        }
+        val out = ArrayList<String>()
+        for (item in list) {
+            val name = when (item) {
+                is Number -> table[item.toInt()]
+                is String -> item.takeIf { it.isNotEmpty() }
+                else -> null
+            } ?: continue
+            if (!out.contains(name)) out.add(name)
+        }
+        return out
+    }
+
+    suspend fun profile(userId: String, card: Card?): Profile {
+        val pid = otherId(userId, null) ?: throw ApiError(400, "Unknown profile.")
+        val result = call("GET", "/v7/profiles/$pid")
+        var person: JSONObject? = null
+        if (result.status == 200) {
+            val data = result.json()
+            if (data != null) {
+                person = data.objs("profiles").firstOrNull() ?: if (data.raw("profileId") != null) data else null
+            }
+        }
+        if (person == null) {
+            if (card != null) {
+                return Profile(
+                    id = userId, source = Source.grindr, name = card.name, age = card.age,
+                    distanceMiles = card.distanceMiles, online = card.online,
+                    photos = if (card.photo.isEmpty()) emptyList() else listOf(card.photo),
+                    blurb = card.blurb, stats = emptyList(), conversationId = null,
+                )
+            }
+            throw ApiError(if (result.status == 200) 404 else result.status, errorMessage(result))
+        }
+        val distance = miles(person) ?: card?.distanceMiles
+        val loc = person.obj("location") ?: JSONObject()
+        val neighborhood = ProfileGeo.label(
+            hood = listOf(
+                person.raw("neighbourhood"), person.raw("neighborhood"), person.raw("suburb"), person.raw("district"),
+                person.raw("area"), loc.raw("neighbourhood"), loc.raw("neighborhood"), loc.raw("suburb"), loc.raw("district"),
+            ),
+            city = listOf(person.raw("city"), person.raw("town"), loc.raw("city"), loc.raw("town")),
+            name = listOf(person.raw("locationName"), person.raw("displayLocation"), loc.raw("name"), person.raw("city"), loc.raw("city")),
+        )
+        val point = ProfileGeo.point(person) ?: ProfileGeo.point(loc)
+        return Profile(
+            id = userId,
+            source = Source.grindr,
+            name = (person.str("displayName") ?: card?.name ?: "").take(40),
+            age = JSONValue.age(person.raw("age")) ?: card?.age,
+            distanceMiles = distance,
+            online = Dates.parse(person.raw("onlineUntil"))?.let { it.time > System.currentTimeMillis() } ?: (card?.online ?: false),
+            photos = allHashes(person).map { photoURLs(it, large = true) },
+            blurb = (person.str("aboutMe") ?: card?.blurb ?: "").take(400),
+            stats = statRows(person, distance),
+            conversationId = null,
+            neighborhood = neighborhood,
+            latitude = point?.lat,
+            longitude = point?.lng,
+        )
+    }
+
+    /** Grindr only keeps a block for people you've chatted with, so a block that does not stick falls back to hiding the profile. */
+    suspend fun block(userId: String) {
+        val pid = otherId(userId, null) ?: throw ApiError(400, "Unknown profile.")
+        if (pid == session?.profileId) throw ApiError(400, "You can't block your own profile.")
+        requireOK(call("POST", "/v3/me/blocks/$pid"), setOf(200, 201, 204))
+        val list = try { call("GET", "/v3.1/me/blocks") } catch (e: Exception) { null }
+        val blocking = list?.json()?.optJSONArray("blocking") ?: JSONArray()
+        var stuck = false
+        for (i in 0 until blocking.length()) {
+            val item = blocking.opt(i)
+            val got = when (item) {
+                is JSONObject -> item.digits("profileId")
+                is Number -> item.toLong().toString()
+                is String -> item
+                else -> null
+            }
+            if (got == pid) stuck = true
+        }
+        if (list?.status == 200 && !stuck) {
+            requireOK(call("POST", "/v1/me/hides/$pid"), setOf(200, 201, 204))
+        }
+        removed.add(pid)
+    }
+
+    // MARK: Views ("Viewed Me")
+
+    /** Record that you opened a profile: POST /v5/views/{pid}. Best effort. */
+    suspend fun recordView(profileId: String) {
+        val me = session?.profileId ?: return
+        if (!profileId.all { it in '0'..'9' } || profileId.isEmpty() || profileId == me) return
+        try {
+            call("POST", "/v5/views/$profileId", JSONObject().put("source", "UNKNOWN").put("foundVia", JSONObject.NULL))
+        } catch (e: Exception) {
+            // Recording a view is best effort.
+        }
+    }
+
+    /** Grindr's "Viewed Me" list. Free accounts get locked previews without a profile id. */
+    suspend fun views(): GrindrViews {
+        val result = requireOK(call("GET", "/v7/views/list"))
+        val data = result.json() ?: throw ApiError(502, "Grindr returned an unreadable view list.")
+        val totalRaw = JSONValue.number(data.raw("totalViewers") ?: data.raw("totalCount") ?: data.raw("total")) ?: 0.0
+        val total = totalRaw.toInt()
+
+        fun viewer(person: JSONObject, locked: Boolean, row: Int): ViewCard? {
+            val pid = person.digits("profileId")
+            val hash = primaryHash(person)
+            val id = when {
+                pid != null -> "g:$pid"
+                hash != null -> "h:$hash"
+                else -> (if (locked) "locked:" else "viewer:") + row
+            }
+            val until = Dates.parse(person.raw("onlineUntil"))?.time
+            val photo = hash?.let { photoURLs(it) } ?: emptyList()
+            val name = (person.str("displayName") ?: "").trim().take(40)
+            if (pid == null && photo.isEmpty() && name.isEmpty()) return null
+            val count = person.obj("viewedCount")?.let { JSONValue.number(it.raw("totalCount")) }?.toInt()
+            val distance = if (pid != null) miles(person) else null
+            val epoch = viewedEpoch(person.raw("lastViewed"))
+            return ViewCard(
+                id = id,
+                locked = locked,
+                name = name,
+                photo = photo,
+                distanceMiles = distance,
+                online = until != null && until > System.currentTimeMillis(),
+                viewedAt = epoch,
+                viewedCount = count ?: 0,
+                secret = person.opt("isSecretAdmirer") == true,
+                age = JSONValue.age(person.raw("age")),
+                photoHash = hash,
+            )
+        }
+
+        val full = ArrayList<JSONObject>()
+        val masked = ArrayList<JSONObject>()
+        val items = data.optJSONArray("items")
+        if (items != null) {
+            for (i in 0 until items.length()) {
+                val item = items.optJSONObject(i) ?: continue
+                val kind = (item.str("type") ?: "").lowercase()
+                if (kind.contains("advert")) continue
+                val person = item.obj("data") ?: item
+                if (kind.contains("full") || person.digits("profileId") != null) full.add(person) else masked.add(person)
+            }
+        } else {
+            full.addAll(data.objs("profiles"))
+            masked.addAll(data.objs("previews"))
+        }
+        val unlocked = ArrayList<ViewCard>()
+        val seenIds = HashSet<String>()
+        for ((i, person) in full.withIndex()) {
+            val v = viewer(person, false, i) ?: continue
+            if (!seenIds.add(v.id)) continue
+            unlocked.add(v)
+        }
+        val unlockedHashes = unlocked.mapNotNull { it.photoHash }.toHashSet()
+        val locked = ArrayList<ViewCard>()
+        val lockedIds = HashSet<String>()
+        for ((i, person) in masked.withIndex()) {
+            val v = viewer(person, true, i) ?: continue
+            if (unlocked.any { it.id == v.id }) continue
+            if (v.photoHash != null && unlockedHashes.contains(v.photoHash)) continue
+            if (!lockedIds.add(v.id)) continue
+            locked.add(v)
+        }
+        unlocked.sortByDescending { it.viewedAt ?: 0L }
+        locked.sortByDescending { it.viewedAt ?: 0L }
+        return GrindrViews(maxOf(total, unlocked.size + locked.size), unlocked, locked)
+    }
+
+    private fun viewedEpoch(value: Any?): Long? {
+        val n = JSONValue.number(value) ?: return null
+        return if (n > 10_000_000_000) n.toLong() else (n * 1000).toLong()
+    }
+
+    suspend fun markRead(conversationId: String, messageId: String) {
+        if (!IDs.isGrindrConversation(conversationId)) return
+        if (messageId.isEmpty() || messageId.length > 80) return
+        if (!messageId.all { it.isLetterOrDigit() || it in "_.:-" }) return
+        val escaped = java.net.URLEncoder.encode(messageId, "UTF-8").replace("+", "%20")
+        try {
+            call("POST", "/v4/chat/conversation/$conversationId/read/$escaped")
+        } catch (e: Exception) {
+            // Read receipts are best effort.
+        }
+    }
+}

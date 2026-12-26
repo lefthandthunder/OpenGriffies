@@ -1,0 +1,110 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<link rel="stylesheet" href="maplibre-gl.css">
+<style>
+  html, body, #map { margin: 0; height: 100%; background: #0b0b0b; }
+  .pin { width: 18px; height: 18px; border-radius: 50%; background: #87d9f5; border: 3px solid #0b1a2e; box-shadow: 0 0 0 3px rgba(135,217,245,.35); }
+  .maplibregl-ctrl-attrib { font: 10px system-ui; }
+</style>
+<script src="maplibre-gl.js"></script>
+</head>
+<body>
+<div id="map"></div>
+<script>
+  // Android location picker. Kotlin calls start() and setPin(); taps go back as {type: "pick"}.
+  const post = (msg) => { try { AndroidMap.postMessage(JSON.stringify(msg)); } catch (e) {} };
+  let map = null;
+  let marker = null;
+  let fellBack = false;
+
+  const fallbackStyle = {
+    version: 8,
+    sources: {
+      osm: {
+        type: "raster",
+        tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+        tileSize: 256,
+        attribution: "© OpenStreetMap contributors"
+      }
+    },
+    layers: [
+      { id: "bg", type: "background", paint: { "background-color": "#0b0b0b" } },
+      { id: "osm", type: "raster", source: "osm" }
+    ]
+  };
+
+  function setPin(lat, lng, zoom) {
+    if (!map) return;
+    if (!marker) {
+      const el = document.createElement("div");
+      el.className = "pin";
+      marker = new maplibregl.Marker({ element: el });
+    }
+    marker.setLngLat([lng, lat]).addTo(map);
+    if (zoom != null) map.flyTo({ center: [lng, lat], zoom: zoom, speed: 1.6 });
+  }
+
+  // Read-only view for a profile's location. No tap-to-pick.
+  function view(style, lat, lng, zoom) {
+    const useStyle = style || fallbackStyle;
+    map = new maplibregl.Map({
+      container: "map",
+      style: useStyle,
+      center: [lng, lat],
+      zoom: zoom || 13,
+      attributionControl: { compact: true },
+      dragRotate: false,
+      pitchWithRotate: false,
+    });
+    map.touchZoomRotate.disableRotation();
+    map.on("load", () => { setPin(lat, lng, zoom); post({ type: "ready" }); });
+    map.on("error", (e) => {
+      const status = e && e.error && e.error.status;
+      post({ type: "error", status: status || 0, message: String((e && e.error && e.error.message) || "") });
+      if (!fellBack && (status == 403 || status == 401 || status == 400)) {
+        fellBack = true;
+        try {
+          map.setStyle(fallbackStyle);
+          if (marker) marker.addTo(map);
+        } catch (err) {}
+      }
+    });
+  }
+
+  function start(style, lat, lng, zoom, pinned) {
+    const useStyle = style || fallbackStyle;
+    map = new maplibregl.Map({
+      container: "map",
+      style: useStyle,
+      center: [lng, lat],
+      zoom: zoom,
+      attributionControl: { compact: true },
+      dragRotate: false,
+      pitchWithRotate: false,
+    });
+    map.touchZoomRotate.disableRotation();
+    map.on("click", (e) => {
+      setPin(e.lngLat.lat, e.lngLat.lng, null);
+      post({ type: "pick", lat: e.lngLat.lat, lng: e.lngLat.lng });
+    });
+    map.on("load", () => post({ type: "ready" }));
+    map.on("error", (e) => {
+      const status = e && e.error && e.error.status;
+      post({ type: "error", status: status || 0, message: String((e && e.error && e.error.message) || "") });
+      // AWS keys can be limited to certain sites. Swap to the free OSM map once.
+      if (!fellBack && (status == 403 || status == 401 || status == 400)) {
+        fellBack = true;
+        try {
+          map.setStyle(fallbackStyle);
+          if (marker) marker.addTo(map);
+        } catch (err) {}
+      }
+    });
+    if (pinned) setPin(lat, lng, null);
+  }
+</script>
+</body>
+</html>

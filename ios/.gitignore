@@ -1,0 +1,8 @@
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.DS_Store
+# Amazon Location map key, copied from chillboyz/local-config.json. Never commit it.
+Chillboyz/AWSMap.plist
+dist/

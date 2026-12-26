@@ -95,12 +95,13 @@ Both apps have the same feature set. Pick a platform page for the details:
 
 ## Source code in this repository
 
-This repository is open source.
+This repository is open source. It holds the full source code for both mobile
+apps, written in Swift for iPhone and Kotlin for Android.
 
 | Path | What it holds |
 |---|---|
-| `server.py` | Python server: Sniffies and Grindr sign-in, grid, chats, places, profile editing, AI replies |
-| `static/` | Web UI (`index.html`, `join.html`, `welcome.html`, logos, fonts, map libraries) |
+| `ios/` | iPhone app source in Swift: Xcode project (`Chillboyz.xcodeproj`), app code, widgets (`ChillboyzWidgets/`), assets and config |
+| `android/` | Android app source in Kotlin: Gradle project, app code (`app/src/main/java/website/chillboyzclub/fagbook/`), resources, widgets and manifest |
 | `ai-worker/` | Cloudflare Worker for the optional AI auto-responder. It started as a Cloudflare Worker, but the current build supports any LLM API key. |
 | `infra/` | AWS CloudFormation templates and Lambda handlers (accounts, AI replies, billing, chat) |
 | `scripts/` | Helper scripts for member plans |
@@ -108,8 +109,20 @@ This repository is open source.
 | `releases/` | The latest iPhone and Android builds (`app.ipa`, `app.apk`) |
 | `images/` | App preview images used on this page |
 
-Risks?
-this project is based off of OpenGrind, an open source Grindr client. So there is no risk of a ban, or at least none have been reported as far as I know. And I've been tinkering with Sniffies's API for a while now I never been banned for it so you should be good, but I take no responsibility for any possible account bana, I can only speak for my experience.
+## Build from source
+
+- **iPhone:** open `ios/Chillboyz.xcodeproj` in Xcode. The `Chillboyz` scheme
+  builds the app and its widgets.
+- **Android:** open `android/` in Android Studio, or run
+  `gradle assembleRelease` in `android/` with JDK 17 and the Android SDK.
+
+## Risks
+
+This project is based on OpenGrind, an open source Grindr client. So there is no
+risk of a ban, or at least none have been reported as far as I know. I have been
+tinkering with the Sniffies API for a while now and have never been banned for
+it, so you should be good. Still, I take no responsibility for any possible
+account ban. I can only speak from my own experience.
 
 ## License and credit
 

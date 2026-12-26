@@ -1,0 +1,121 @@
+import SwiftUI
+
+struct ChatsView: View {
+    @EnvironmentObject private var model: AppModel
+    @StateObject private var router = Router()
+
+    var body: some View {
+        NavigationStack(path: $router.path) {
+            List {
+                if !model.chatWarnings.isEmpty {
+                    WarningBanner(lines: model.chatWarnings)
+                        .listRowBackground(Color.clear)
+                }
+                ForEach(model.conversations) { convo in
+                    HStack(spacing: 12) {
+                        // Tap the photo to open that person's profile.
+                        Button {
+                            router.openProfile(model.card(for: convo))
+                        } label: {
+                            RemoteImage(urls: convo.photo, eyeSize: 22)
+                                .frame(width: 52, height: 52)
+                                .clipShape(Circle())
+                                .contentShape(Circle())
+                                .overlay(Circle().stroke(Color.of(convo.source), lineWidth: 2))
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Open profile")
+                        NavigationLink(value: Route.chat(target(for: convo))) {
+                            ConversationRow(convo: convo)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .listRowBackground(Color.cbBackground)
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Color.cbBackground)
+            .overlay {
+                if model.conversations.isEmpty {
+                    if model.loadingChats {
+                        ProgressView()
+                    } else {
+                        ContentUnavailableView("No chats yet", systemImage: "bubble.left.and.bubble.right",
+                                               description: Text("Messages from Sniffies and Grindr show up here."))
+                    }
+                }
+            }
+            .refreshable { await model.refreshChats() }
+            .navigationTitle("Chats")
+            .inlineTitle()
+            .routeDestinations()
+            .onChange(of: model.pendingChat) { _, target in
+                openPending(target)
+            }
+            .task {
+                openPending(model.pendingChat)
+                // Keep the list fresh while it is on screen.
+                while !Task.isCancelled {
+                    await model.refreshChats()
+                    try? await Task.sleep(for: .seconds(20))
+                }
+            }
+        }
+        .environmentObject(router)
+    }
+
+    /// Open a chat that a widget link asked for.
+    private func openPending(_ target: ChatTarget?) {
+        guard let target else { return }
+        router.openChat(target)
+        model.pendingChat = nil
+    }
+
+    private func target(for convo: Conversation) -> ChatTarget {
+        let title = convo.name.isEmpty ? (convo.age.map(String.init) ?? convo.source.label) : convo.name
+        return ChatTarget(conversationId: convo.conversationId, userId: convo.userId, source: convo.source, title: title, photo: convo.photo)
+    }
+}
+
+struct ConversationRow: View {
+    let convo: Conversation
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                SourceTag(source: convo.source)
+                Text(title).font(.headline).lineLimit(1).onlineGlow(convo.online)
+                Spacer()
+                if let at = convo.lastAt {
+                    Text(at, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
+                        .font(.caption)
+                        .foregroundStyle(Color.cbMuted)
+                }
+            }
+            HStack {
+                Text((convo.mine ? "You: " : "") + convo.preview.ifEmpty("…"))
+                    .font(.subheadline)
+                    .foregroundStyle(convo.unread > 0 ? Color.cbText : Color.cbMuted)
+                    .lineLimit(1)
+                Spacer()
+                if convo.unread > 0 {
+                    Text("\(convo.unread)")
+                        .font(.caption.bold())
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Color.cbBlue, in: Capsule())
+                        .foregroundStyle(Color.cbInk)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var title: String {
+        var parts: [String] = []
+        if !convo.name.isEmpty { parts.append(convo.name) }
+        if let age = convo.age { parts.append("\(age)") }
+        return parts.joined(separator: ", ").ifEmpty(convo.source.label)
+    }
+}

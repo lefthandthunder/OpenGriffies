@@ -1,0 +1,271 @@
+package website.chillboyzclub.fagbook
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProfileScreen(
+    model: AppModel,
+    card: Card,
+    onBack: () -> Unit,
+    onChat: (ChatTarget) -> Unit,
+    onOpenProfile: (Card) -> Unit,
+    onOpenPhoto: (List<String>) -> Unit,
+    onOpenSpot: (ProfileSpot) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var profile by remember { mutableStateOf<Profile?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var blocking by remember { mutableStateOf(false) }
+    var haremBusy by remember { mutableStateOf(false) }
+    var confirmBlock by remember { mutableStateOf(false) }
+    val hared = model.isHared(card)
+
+    LaunchedEffect(card.id, card.source) {
+        profile = null
+        error = null
+        try {
+            profile = model.profile(card)
+        } catch (e: Exception) {
+            error = e.message ?: "Could not load this profile."
+        }
+    }
+
+    val photos: List<List<String>> = if (!profile?.photos.isNullOrEmpty()) profile!!.photos else if (card.photo.isEmpty()) listOf(emptyList()) else listOf(card.photo)
+    val displayName = run {
+        val name = if (profile?.name?.isNotEmpty() == true) profile!!.name else card.name
+        name.ifEmpty { card.source.label }
+    }
+    val heading = run {
+        val age = (profile?.age ?: card.age)?.toString()
+        listOfNotNull(displayName.takeIf { it != card.source.label || card.name.isNotEmpty() }, age).joinToString(", ").ifEmpty { card.source.label }
+    }
+    val online = profile?.online ?: card.online
+    val spot = run {
+        val miles = profile?.distanceMiles ?: card.distanceMiles
+        val hood = profile?.neighborhood ?: ""
+        val lat = profile?.latitude
+        val lng = profile?.longitude
+        if (miles != null || hood.isNotEmpty() || (lat != null && lng != null)) {
+            ProfileSpot(displayName, hood, miles, lat, lng)
+        } else null
+    }
+
+    Column(Modifier.fillMaxSize().background(CB.background)) {
+        TopAppBar(
+            navigationIcon = {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = CB.text) }
+            },
+            title = {
+                Text(
+                    heading,
+                    style = LocalTextStyle.current.copy(fontWeight = FontWeight.Bold, color = CB.text).onlineGlow(online),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            actions = {
+                IconButton(
+                    onClick = {
+                        scope.launch {
+                            haremBusy = true
+                            model.toggleHarem(card, profile)
+                            haremBusy = false
+                        }
+                    },
+                    enabled = !haremBusy,
+                ) {
+                    Icon(
+                        if (hared) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        contentDescription = if (hared) "Remove from Harem" else "Add to Harem",
+                        tint = if (hared) CB.danger else CB.blue,
+                    )
+                }
+                if (card.source == Source.sniffies) {
+                    IconButton(onClick = {
+                        val link = ProfileLink.string(card.id)
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("profile", link))
+                        model.notice = "Copied $link"
+                    }) { Text("🔗", fontSize = 18.sp) }
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = CB.background, titleContentColor = CB.text),
+        )
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            val pager = rememberPagerState(pageCount = { photos.size })
+            HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().aspectRatio(4f / 5f)) { page ->
+                RemoteImage(
+                    photos[page],
+                    modifier = Modifier.fillMaxSize().background(CB.card),
+                    fill = true,
+                    onTap = { if (photos[page].isNotEmpty()) onOpenPhoto(photos[page]) },
+                )
+            }
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        heading,
+                        style = LocalTextStyle.current.copy(
+                            color = CB.text,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                        ).onlineGlow(online),
+                        modifier = Modifier.weight(1f),
+                    )
+                    SourceTag(card.source)
+                }
+                spot?.let { s ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(CB.card)
+                            .clickable { onOpenSpot(s) }
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text("📍", fontSize = 20.sp)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                Units.miles(s.distanceMiles)?.let { "$it away" } ?: "Distance not shared",
+                                color = CB.text,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            if (s.neighborhood.isNotEmpty()) {
+                                Text(s.neighborhood, color = CB.muted, fontSize = 13.sp)
+                            }
+                            Text("Tap to see on map and get directions", color = CB.muted, fontSize = 11.sp)
+                        }
+                        Text("›", color = CB.muted, fontSize = 20.sp)
+                    }
+                }
+                val blurb = profile?.blurb ?: card.blurb
+                if (blurb.isNotEmpty()) Text(blurb, color = CB.text)
+                Button(
+                    onClick = { onChat(model.chatTargetFor(card, profile)) },
+                    colors = ButtonDefaults.buttonColors(containerColor = CB.blue, contentColor = CB.ink),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Message", fontWeight = FontWeight.Bold) }
+                error?.let { Text(it, color = CB.danger, fontSize = 13.sp) }
+                val stats = profile?.stats ?: emptyList()
+                if (stats.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        for (row in stats) {
+                            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                                Text(row.label, color = CB.muted, modifier = Modifier.weight(1f))
+                                Text(row.value, color = CB.text, textAlign = TextAlign.End)
+                            }
+                        }
+                    }
+                } else if (profile == null && error == null) {
+                    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = CB.blue) }
+                }
+                if (card.source == Source.sniffies) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            val link = ProfileLink.string(card.id)
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("profile", link))
+                            model.notice = "Copied $link"
+                        }) { Text("Copy link") }
+                        OutlinedButton(onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            val text = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+                            val id = text?.let { ProfileLink.userId(it) }
+                            if (id == null) error = "No Sniffies profile link on the clipboard." else {
+                                error = null
+                                onOpenProfile(model.cardForSniffiesId(id))
+                            }
+                        }) { Text("Paste link") }
+                    }
+                }
+                OutlinedButton(
+                    onClick = { confirmBlock = true },
+                    enabled = !blocking,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(if (blocking) "Blocking…" else "Block", color = CB.danger) }
+            }
+        }
+    }
+    if (confirmBlock) {
+        AlertDialog(
+            onDismissRequest = { confirmBlock = false },
+            title = { Text("Block this profile on ${card.source.label}?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmBlock = false
+                    scope.launch {
+                        blocking = true
+                        try {
+                            model.block(card)
+                            onBack()
+                        } catch (e: Exception) {
+                            error = e.message ?: "Could not block."
+                        }
+                        blocking = false
+                    }
+                }) { Text("Block", color = CB.danger) }
+            },
+            dismissButton = { TextButton(onClick = { confirmBlock = false }) { Text("Cancel") } },
+            containerColor = CB.card,
+            textContentColor = CB.text,
+            titleContentColor = CB.text,
+        )
+    }
+}

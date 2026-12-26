@@ -1,0 +1,1130 @@
+package website.chillboyzclub.fagbook
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
+import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+// MARK: Shared pieces
+
+@Composable
+fun WarningBanner(lines: List<String>) {
+    if (lines.isEmpty()) return
+    Column(
+        Modifier
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(CB.card)
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for (line in lines) {
+            Text("⚠ $line", color = CB.blue, fontSize = 13.sp)
+        }
+    }
+}
+
+/** Per-chat AI switch, shown where the network tag sits when the
+ *  Individual AI toggle is on in Accounts. */
+@Composable
+fun IndividualAIToggle(model: AppModel, conversationId: String?) {
+    if (conversationId == null) {
+        Text(
+            "AI Off",
+            color = CB.muted.copy(alpha = 0.5f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(CB.card)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+        return
+    }
+    val on = model.isIndividualAI(conversationId)
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (on) CB.blue else CB.card)
+            .then(if (on) Modifier else Modifier.border(1.dp, CB.line, RoundedCornerShape(50)))
+            .clickable { model.toggleIndividualAI(conversationId) }
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text("✨", fontSize = 10.sp)
+        Text(
+            if (on) "AI On" else "AI Off",
+            color = if (on) CB.ink else CB.muted,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+fun Avatar(photo: List<String>, source: Source, online: Boolean, size: Int = 52) {
+    Box(Modifier.size(size.dp)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .border(2.dp, CB.of(source), CircleShape)
+                .background(CB.card),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (photo.isNotEmpty()) {
+                AsyncImage(
+                    model = photo.firstOrNull(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(Icons.Default.AccountCircle, contentDescription = null, tint = CB.line)
+            }
+        }
+    }
+}
+
+fun timeAgo(ms: Long?): String {
+    if (ms == null) return ""
+    val diff = System.currentTimeMillis() - ms
+    return when {
+        diff < 0 -> "now"
+        diff < 60_000 -> "now"
+        diff < 3_600_000 -> "${diff / 60_000}m"
+        diff < 86_400_000 -> "${diff / 3_600_000}h"
+        diff < 7 * 86_400_000 -> "${diff / 86_400_000}d"
+        else -> SimpleDateFormat("MMM d", Locale.US).format(Date(ms))
+    }
+}
+
+// MARK: Welcome and sign-in
+
+@Composable
+fun WelcomeScreen(model: AppModel) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(CB.background)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        AsyncImage(
+            model = R.mipmap.ic_launcher,
+            contentDescription = null,
+            modifier = Modifier
+                .size(96.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .border(1.dp, CB.line, RoundedCornerShape(24.dp)),
+        )
+        Text("fagbook", color = CB.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Sign in to Sniffies, Grindr, or both. The grid shows both, together.",
+            color = CB.muted,
+            textAlign = TextAlign.Center,
+        )
+        SignInCard(model, Source.sniffies)
+        SignInCard(model, Source.grindr)
+    }
+}
+
+@Composable
+fun SignInCard(model: AppModel, source: Source, onEditProfile: (() -> Unit)? = null) {
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var browser by remember { mutableStateOf(false) }
+    var needsVerification by remember { mutableStateOf(false) }
+    var countryCode by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var smsCode by remember { mutableStateOf("") }
+    var codeSent by remember { mutableStateOf(false) }
+    var info by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val signedInAs = if (source == Source.sniffies) model.sniffiesEmail else model.grindrEmail
+
+    if (browser) {
+        BrowserSignInDialog(
+            email = email,
+            onCookies = { jar ->
+                browser = false
+                scope.launch {
+                    busy = true
+                    error = null
+                    try {
+                        model.signInSniffiesWithCookies(jar, email)
+                        password = ""
+                    } catch (e: Exception) {
+                        error = e.message ?: "Could not finish sign-in."
+                    }
+                    busy = false
+                }
+            },
+            onClose = { browser = false },
+        )
+    }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(CB.card)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(CB.of(source)),
+            )
+            Text(source.label, color = CB.text, fontWeight = FontWeight.Bold)
+        }
+        if (signedInAs != null) {
+            Text("Signed in as $signedInAs", color = CB.muted, fontSize = 14.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (source == Source.sniffies && onEditProfile != null) {
+                    Button(
+                        onClick = onEditProfile,
+                        enabled = !busy,
+                        colors = ButtonDefaults.buttonColors(containerColor = CB.blue, contentColor = CB.ink),
+                    ) { Text("Edit profile") }
+                }
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            model.signOut(source)
+                            busy = false
+                        }
+                    },
+                    enabled = !busy,
+                ) { Text("Sign out") }
+            }
+        } else if (needsVerification) {
+            Text(
+                "Grindr needs to check the phone number on this account. Grindr sends a text code. Enter the country code (for example 1) and the phone number.",
+                color = CB.muted,
+                fontSize = 12.sp,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = countryCode,
+                    onValueChange = { countryCode = it },
+                    label = { Text("Country code") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.widthIn(max = 130.dp),
+                )
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = { phone = it },
+                    label = { Text("Phone number") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            info?.let { Text(it, color = CB.muted, fontSize = 12.sp) }
+            if (codeSent) {
+                OutlinedTextField(
+                    value = smsCode,
+                    onValueChange = { smsCode = it },
+                    label = { Text("Text code") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            error = null
+                            try {
+                                model.verifyGrindrCode(countryCode, phone, smsCode)
+                                needsVerification = false
+                                codeSent = false
+                                countryCode = ""
+                                phone = ""
+                                smsCode = ""
+                                info = null
+                                password = ""
+                            } catch (e: Exception) {
+                                error = e.message ?: "Could not verify the code."
+                            }
+                            busy = false
+                        }
+                    },
+                    enabled = !busy && smsCode.trim().isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = CB.blue, contentColor = CB.ink),
+                ) { Text(if (busy) "Verifying…" else "Verify and sign in", fontWeight = FontWeight.Bold) }
+            }
+            Button(
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        error = null
+                        info = null
+                        try {
+                            info = model.sendGrindrCode(countryCode, phone)
+                            smsCode = ""
+                            codeSent = true
+                        } catch (e: Exception) {
+                            info = null
+                            error = e.message ?: "Could not send the code."
+                        }
+                        busy = false
+                    }
+                },
+                enabled = !busy && countryCode.isNotEmpty() && phone.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = CB.blue, contentColor = CB.ink),
+            ) { Text(if (codeSent) "Send code again" else "Send text code", fontWeight = FontWeight.Bold) }
+            error?.let { Text(it, color = CB.danger, fontSize = 13.sp) }
+            OutlinedButton(
+                onClick = {
+                    needsVerification = false
+                    codeSent = false
+                    countryCode = ""
+                    phone = ""
+                    smsCode = ""
+                    info = null
+                    error = null
+                    password = ""
+                    model.cancelGrindrVerification()
+                },
+                enabled = !busy,
+            ) { Text("Cancel") }
+        } else {
+            OutlinedTextField(
+                value = email,
+                onValueChange = { email = it },
+                label = { Text("Email") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("Password") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            error?.let { Text(it, color = CB.danger, fontSize = 13.sp) }
+            Button(
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        error = null
+                        try {
+                            model.signIn(source, email, password)
+                            password = ""
+                        } catch (e: GrindrVerificationNeeded) {
+                            needsVerification = true
+                            codeSent = false
+                            info = null
+                            error = e.message
+                        } catch (e: Exception) {
+                            error = e.message ?: "Could not sign in."
+                        }
+                        busy = false
+                    }
+                },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = CB.blue, contentColor = CB.ink),
+            ) {
+                Text(if (busy) "Signing in…" else "Sign in")
+            }
+            if (source == Source.sniffies) {
+                OutlinedButton(
+                    onClick = { browser = true },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Sign in in browser")
+                }
+                Text(
+                    "Use this if Sniffies blocks the sign-in from this phone. Sign in on the page that opens.",
+                    color = CB.muted,
+                    fontSize = 12.sp,
+                )
+            }
+        }
+    }
+}
+
+/** Cookies stored for sniffies.com by the in-app browser. */
+private fun sniffiesWebCookies(): Map<String, String> {
+    val cm = CookieManager.getInstance()
+    val out = LinkedHashMap<String, String>()
+    for (url in listOf("https://sniffies.com/", "https://uswapi2.sniffies.com/", "https://uswapi.sniffies.com/")) {
+        val raw = cm.getCookie(url) ?: continue
+        for (part in raw.split(";")) {
+            val idx = part.indexOf('=')
+            if (idx <= 0) continue
+            val name = part.substring(0, idx).trim()
+            val value = part.substring(idx + 1).trim()
+            if (name.isNotEmpty() && value.isNotEmpty()) out[name] = value
+        }
+    }
+    return out
+}
+
+/** A real browser page for Sniffies sign-in, to get past a Cloudflare block. */
+@Composable
+fun BrowserSignInDialog(
+    email: String,
+    onCookies: (Map<String, String>) -> Unit,
+    onClose: () -> Unit,
+) {
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(Modifier.fillMaxSize().background(CB.background)) {
+            Row(
+                Modifier.fillMaxWidth().padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "Sniffies sign-in",
+                    color = CB.text,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(onClick = onClose) { Text("Close") }
+            }
+            Text(
+                "Sign in on the page below. This screen closes by itself when you are signed in.",
+                color = CB.muted,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 10.dp),
+            )
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.databaseEnabled = true
+                        // A plain Chrome user agent, so Cloudflare does not treat it as a WebView.
+                        settings.userAgentString = settings.userAgentString.replace(" wv", "")
+                        CookieManager.getInstance().setAcceptCookie(true)
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        CookieManager.getInstance().removeAllCookies(null)
+                        CookieManager.getInstance().flush()
+                        webViewClient = WebViewClient()
+                        webChromeClient = WebChromeClient()
+                        loadUrl("https://sniffies.com/")
+                        webView = this
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            )
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val jar = sniffiesWebCookies()
+            if (jar["access_token"] != null && IDs.isSniffies(jar["id"])) {
+                CookieManager.getInstance().flush()
+                onCookies(jar)
+                break
+            }
+            delay(1000)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            webView?.let { view ->
+                view.stopLoading()
+                view.destroy()
+            }
+            webView = null
+        }
+    }
+}
+
+// MARK: Nearby grid
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GridScreen(
+    model: AppModel,
+    onOpen: (Card) -> Unit,
+    onFilters: () -> Unit,
+    onHarem: () -> Unit,
+    onViews: () -> Unit,
+    onMap: () -> Unit,
+) {
+    val shown = model.visibleCards
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var locationMenu by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { model.refreshGrindrViews() }
+
+    fun useLive() {
+        scope.launch {
+            val point = LocationProvider.current(context)
+            if (point == null) {
+                model.notice = "Could not get your location. Check that location is on."
+            } else {
+                model.usePoint(point.lat, point.lng, LocationMode.live)
+            }
+        }
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        if (result.values.any { it }) useLive() else model.notice = "Location permission is needed for live location."
+    }
+
+    Column(Modifier.fillMaxSize().background(CB.background)) {
+        TopAppBar(
+            title = { Text("Nearby", fontWeight = FontWeight.Bold) },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = CB.background, titleContentColor = CB.text),
+            actions = {
+                Box {
+                    IconButton(onClick = { locationMenu = true }) {
+                        Text(
+                            when (model.locationMode) {
+                                LocationMode.home -> "📍"
+                                LocationMode.pin -> "📌"
+                                LocationMode.live -> "🛰"
+                            },
+                            fontSize = 18.sp,
+                        )
+                    }
+                    DropdownMenu(expanded = locationMenu, onDismissRequest = { locationMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(if (model.locationMode == LocationMode.live) "Update live location" else "Use live location") },
+                            onClick = {
+                                locationMenu = false
+                                val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                if (fine || coarse) useLive() else permissionLauncher.launch(
+                                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                                )
+                            },
+                        )
+                        DropdownMenuItem(text = { Text("Choose on map…") }, onClick = {
+                            locationMenu = false
+                            onMap()
+                        })
+                        DropdownMenuItem(
+                            text = { Text("Use Sniffies account location") },
+                            enabled = model.sniffiesEmail != null,
+                            onClick = {
+                                locationMenu = false
+                                scope.launch { model.useHomeLocation() }
+                            },
+                        )
+                    }
+                }
+                IconButton(onClick = onViews) {
+                    Box {
+                        Text("🔥", fontSize = 17.sp)
+                        val total = model.grindrViews?.total ?: 0
+                        if (total > 0) {
+                            Text(
+                                minOf(total, 99).toString(),
+                                color = CB.ink,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.align(Alignment.TopEnd).clip(RoundedCornerShape(50)).background(CB.grindr).padding(horizontal = 4.dp),
+                            )
+                        }
+                    }
+                }
+                IconButton(onClick = onHarem) {
+                    Box {
+                        Text("♥", color = CB.danger, fontSize = 18.sp)
+                        if (model.harem.isNotEmpty()) {
+                            Text(
+                                model.harem.size.toString(),
+                                color = CB.ink,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.align(Alignment.TopEnd).clip(RoundedCornerShape(50)).background(CB.danger).padding(horizontal = 4.dp),
+                            )
+                        }
+                    }
+                }
+                IconButton(onClick = onFilters) {
+                    Box {
+                        Text("⚙", color = CB.blue, fontSize = 18.sp)
+                        if (model.filters.count > 0) {
+                            Text(
+                                model.filters.count.toString(),
+                                color = CB.ink,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.align(Alignment.TopEnd).clip(RoundedCornerShape(50)).background(CB.blue).padding(horizontal = 4.dp),
+                            )
+                        }
+                    }
+                }
+                IconButton(onClick = { model.refreshGrid() }) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = CB.blue)
+                }
+            },
+        )
+        WarningBanner(model.gridWarnings)
+        if (model.filters.isActive && model.cards.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Showing ${shown.size} of ${model.cards.size}", color = CB.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { model.resetFilters() }) { Text("Clear filters", color = CB.blue, fontSize = 12.sp) }
+            }
+        }
+        when {
+            model.loadingGrid && model.cards.isEmpty() -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = CB.blue)
+                }
+            }
+            shown.isEmpty() && model.gridLoadedOnce && !model.loadingGrid -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        if (model.filters.isActive) "No one matches these filters." else "No one here yet.\nTap refresh, or turn on Live location.",
+                        color = CB.muted,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+            else -> {
+                androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                    columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 110.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    contentPadding = PaddingValues(2.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(shown, key = { it.id }) { card -> CardCell(card) { onOpen(card) } }
+                }
+            }
+        }
+    }
+}
+
+fun cardCaption(card: Card): String {
+    val parts = ArrayList<String>()
+    if (card.name.isNotEmpty()) parts.add(card.name)
+    card.age?.let { parts.add(it.toString()) }
+    Units.miles(card.distanceMiles)?.let { parts.add(it) }
+    return parts.joinToString(" · ")
+}
+
+@Composable
+fun CardCell(card: Card, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(2.dp))
+            .background(CB.card)
+            .clickable { onClick() },
+    ) {
+        RemoteImage(
+            card.photo,
+            modifier = Modifier.fillMaxSize(),
+            fill = true,
+            privacy = true,
+            eyeSize = 28,
+            onTap = onClick,
+        )
+        Box(Modifier.align(Alignment.TopStart).padding(5.dp)) { SourceTag(card.source) }
+        if (card.unread > 0) {
+            Text(
+                card.unread.toString(),
+                color = CB.ink,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(CB.blue)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+        Box(
+            Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f))))
+                .padding(6.dp),
+        ) {
+            Text(
+                cardCaption(card),
+                style = TextStyle(
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ).onlineGlow(card.online),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+// MARK: Chats
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatsScreen(model: AppModel, onOpen: (Conversation) -> Unit, onOpenProfile: (Card) -> Unit) {
+    Column(Modifier.fillMaxSize().background(CB.background)) {
+        TopAppBar(
+            title = { Text("Chats", fontWeight = FontWeight.Bold) },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = CB.background, titleContentColor = CB.text),
+            actions = {
+                IconButton(onClick = { model.refreshChats() }) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = CB.blue)
+                }
+            },
+        )
+        WarningBanner(model.chatWarnings)
+        val list = model.conversations
+        when {
+            list.isEmpty() && model.loadingChats -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = CB.blue)
+                }
+            }
+            list.isEmpty() -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        "No chats yet.\nMessages from Sniffies and Grindr show up here.",
+                        color = CB.muted,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+            else -> {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    items(list, key = { "${it.source}:${it.conversationId}" }) { convo ->
+                        ConversationRow(convo, onClick = { onOpen(convo) }, onOpenProfile = { onOpenProfile(model.cardFor(convo)) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ConversationRow(convo: Conversation, onClick: () -> Unit, onOpenProfile: (() -> Unit)? = null) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.clickable(enabled = onOpenProfile != null) { onOpenProfile?.invoke() }) {
+            Avatar(convo.photo, convo.source, convo.online)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SourceTag(convo.source)
+                val title = when {
+                    convo.name.isNotEmpty() && convo.age != null -> "${convo.name}, ${convo.age}"
+                    convo.name.isNotEmpty() -> convo.name
+                    convo.age != null -> convo.age.toString()
+                    else -> convo.source.label
+                }
+                Text(
+                    title,
+                    style = LocalTextStyle.current.copy(color = CB.text, fontWeight = FontWeight.SemiBold).onlineGlow(convo.online),
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(timeAgo(convo.lastAt), color = CB.muted, fontSize = 12.sp)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val preview = (if (convo.mine) "You: " else "") + convo.preview.ifEmpty { "…" }
+                Text(
+                    preview,
+                    color = if (convo.unread > 0) CB.text else CB.muted,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                if (convo.unread > 0) {
+                    Text(
+                        convo.unread.toString(),
+                        color = CB.ink,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(CB.blue)
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+// MARK: Chat
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatScreen(
+    model: AppModel,
+    initial: ChatTarget,
+    onBack: () -> Unit,
+    onOpenProfile: (Card) -> Unit,
+    onOpenPhoto: (List<String>) -> Unit,
+) {
+    var target by remember { mutableStateOf(initial) }
+    var messages by remember { mutableStateOf<List<Message>>(emptyList()) }
+    var theirReadId by remember { mutableStateOf<String?>(null) }
+    var draft by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var loaded by remember { mutableStateOf(false) }
+    var showDrawer by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+
+    suspend fun load() {
+        val convoId = target.conversationId
+        if (convoId == null) {
+            loaded = true
+            return
+        }
+        try {
+            val thread = model.thread(target)
+            messages = thread.messages
+            theirReadId = thread.theirReadId
+            error = null
+            thread.messages.lastOrNull { !it.mine }?.let { incoming ->
+                model.markRead(target, incoming)
+                model.awayRespond(target, thread.messages)
+            }
+        } catch (e: Exception) {
+            error = e.message ?: "Could not load the chat."
+        }
+        loaded = true
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                sending = true
+                try {
+                    val convoId = model.sendPhoto(context, uri, target)
+                    if (target.conversationId == null && convoId != null) {
+                        target = target.copy(conversationId = convoId)
+                    } else {
+                        load()
+                    }
+                    model.refreshChats()
+                } catch (e: Exception) {
+                    error = e.message ?: "Could not send the photo."
+                }
+                sending = false
+            }
+        }
+    }
+
+    LaunchedEffect(target.conversationId) {
+        while (true) {
+            load()
+            delay(6_000)
+        }
+    }
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
+    }
+
+    fun send() {
+        val text = draft
+        if (text.isBlank() || sending) return
+        scope.launch {
+            sending = true
+            try {
+                val convoId = model.send(target, text)
+                draft = ""
+                if (target.conversationId == null && convoId != null) {
+                    target = target.copy(conversationId = convoId)
+                } else {
+                    load()
+                }
+                model.refreshChats()
+            } catch (e: Exception) {
+                error = e.message ?: "Could not send."
+            }
+            sending = false
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(CB.background)) {
+        TopAppBar(
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = CB.text)
+                }
+            },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.clickable { onOpenProfile(model.cardFor(target)) },
+                ) {
+                    Avatar(target.photo, target.source, false, size = 28)
+                    Text(
+                        target.title,
+                        style = LocalTextStyle.current.copy(fontWeight = FontWeight.Bold, color = CB.text).onlineGlow(model.onlineFor(target)),
+                        maxLines = 1,
+                    )
+                }
+            },
+            actions = {
+                Box(Modifier.padding(end = 12.dp)) {
+                    if (model.individualAIEnabled) {
+                        IndividualAIToggle(model, target.conversationId)
+                    } else {
+                        SourceTag(target.source)
+                    }
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = CB.background, titleContentColor = CB.text),
+        )
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (!loaded && target.conversationId != null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = CB.blue)
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (loaded && messages.isEmpty()) {
+                        item {
+                            Text(
+                                if (target.conversationId == null) "Say hi." else "No messages yet.",
+                                color = CB.muted,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
+                            )
+                        }
+                    }
+                    items(messages, key = { it.id }) { message ->
+                        Bubble(message, seen = message.id == theirReadId, onOpenPhoto = { if (message.image.isNotEmpty()) onOpenPhoto(message.image) })
+                    }
+                }
+            }
+        }
+        error?.let {
+            Text(it, color = CB.danger, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(CB.background)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            IconButton(onClick = { showDrawer = true }, enabled = !sending) {
+                Icon(PhotoGlyph, contentDescription = "Photos", tint = CB.blue, modifier = Modifier.size(24.dp))
+            }
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                placeholder = { Text("Message") },
+                modifier = Modifier.weight(1f).heightIn(max = 130.dp),
+                shape = RoundedCornerShape(20.dp),
+                maxLines = 5,
+            )
+            Button(
+                onClick = { send() },
+                enabled = !sending && draft.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = CB.blue, contentColor = CB.ink),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                Text(if (sending) "…" else "Send", fontWeight = FontWeight.Bold)
+            }
+        }
+        if (showDrawer) {
+            PhotoDrawerDialog(
+                model = model,
+                hint = "Sends in this chat.",
+                onSaved = { photo ->
+                    sending = true
+                    try {
+                        val convoId = model.sendDrawerPhoto(photo, target)
+                        if (target.conversationId == null && convoId != null) {
+                            target = target.copy(conversationId = convoId)
+                        } else {
+                            load()
+                        }
+                        model.refreshChats()
+                    } finally {
+                        sending = false
+                    }
+                },
+                onNew = { uri ->
+                    sending = true
+                    try {
+                        val convoId = model.sendPhoto(context, uri, target)
+                        if (target.conversationId == null && convoId != null) {
+                            target = target.copy(conversationId = convoId)
+                        } else {
+                            load()
+                        }
+                        model.refreshChats()
+                    } finally {
+                        sending = false
+                    }
+                },
+                onClose = { showDrawer = false },
+            )
+        }
+    }
+}
+
+@Composable
+fun Bubble(message: Message, seen: Boolean, onOpenPhoto: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = if (message.mine) Arrangement.End else Arrangement.Start,
+    ) {
+        Column(
+            Modifier.widthIn(max = 280.dp),
+            horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            val text = message.text
+            if (message.image.isNotEmpty()) {
+                // Photos stay as a small picture tile in the chat. Tap to open full size.
+                RemoteImage(
+                    message.image,
+                    modifier = Modifier.size(150.dp).clip(RoundedCornerShape(14.dp)),
+                    fill = true,
+                    privacy = true,
+                    onTap = onOpenPhoto,
+                )
+            } else if (text.isNullOrEmpty() && message.at != null) {
+                // A photo message whose file could not be read: keep a small icon row.
+                Box(
+                    Modifier.size(150.dp).clip(RoundedCornerShape(14.dp)).background(CB.card),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(PhotoGlyph, contentDescription = "Photo", tint = CB.muted, modifier = Modifier.size(36.dp))
+                }
+            }
+            if (!text.isNullOrEmpty()) {
+                Text(
+                    text,
+                    color = if (message.mine) CB.ink else CB.text,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (message.mine) CB.blue else CB.card)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                message.at?.let {
+                    Text(SimpleDateFormat("h:mm a", Locale.US).format(Date(it)), color = CB.muted, fontSize = 10.sp)
+                }
+                if (seen) Text("· Seen", color = CB.muted, fontSize = 10.sp)
+            }
+        }
+    }
+}

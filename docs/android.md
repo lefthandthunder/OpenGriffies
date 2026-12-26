@@ -6,12 +6,16 @@ is `website.chillboyzclub.fagbook`.
 
 - Download: [`releases/app.apk`](../releases/app.apk)
 - Install guide: [Install on Android](install-android.md)
+- Source code: [`android/`](../android) in Kotlin (Gradle project)
 
 ## Install
 
 The app is not on Google Play. Install the signed APK directly on the phone, or
 use `adb install releases/app.apk`. See [Install on Android](install-android.md)
 for the full steps.
+
+To build it yourself, open `android/` in Android Studio, or run
+`gradle assembleRelease` in `android/` with JDK 17 and the Android SDK.
 
 ## Features
 
