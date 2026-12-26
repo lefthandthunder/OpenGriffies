@@ -2,9 +2,9 @@
 
 This page explains how to install the iPhone app from `releases/app.ipa`.
 
-- Version: 0.2.3
+- Version: 0.4.0 (build 12)
 - Needs: iOS 17.0 or newer
-- Size: about 3.4 MB
+- Size: about 3.7 MB
 - Bundle ID: `website.chillboyzclub.chillboyz`
 
 ## Read this first

@@ -1,5 +1,7 @@
 # fagbook
 
+![fagbook — Sniffies + Grindr. One grid.](images/hero.png)
+
 fagbook is an unofficial mobile client for Sniffies and Grindr. Sign in to one
 network or both. See both on one grid. Read and send chats, places and community
 posts from one app. It is not affiliated with Sniffies or Grindr.
@@ -8,56 +10,112 @@ posts from one app. It is not affiliated with Sniffies or Grindr.
 
 | Platform | File | Version | Needs |
 |---|---|---|---|
-| iPhone | [`releases/app.ipa`](releases/app.ipa) | 0.2.3 | iOS 17.0 or newer |
-| Android | [`releases/app.apk`](releases/app.apk) | 0.2.3 | Android 8.0 or newer |
+| iPhone | [`releases/app.ipa`](releases/app.ipa) | 0.4.0 | iOS 17.0 or newer |
+| Android | [`releases/app.apk`](releases/app.apk) | 0.4.0 | Android 8.0 or newer |
+
+Platform pages:
+
+- [fagbook on iPhone](docs/ios.md)
+- [fagbook on Android](docs/android.md)
 
 Install guides:
 
 - [Install on iPhone](docs/install-ios.md)
 - [Install on Android](docs/install-android.md)
 
-
-
-The IPA file is unsigned, so you must
+The iPhone app is not on the App Store. The IPA file is unsigned, so you must
 sign it with an Apple ID and a computer tool such as Sideloadly or AltStore.
 The Android app is not on Google Play. Install the APK directly on the phone.
+
+## What is new in 0.4.0
+
+- **One app for both networks**: iPhone and Android now have the same features.
+- **Online glow**: an online person's name or header glows soft light green.
+  There is no dot or other online marker.
+- **Tiny network logos**: a very small Sniffies or Grindr logo marks each
+  profile. Turn **Show network logos** off to use plain small text instead.
+- **Age filter slider**: pick the youngest and oldest age with a two-thumb
+  slider.
+- **Grindr recent views**: see who viewed your profile, with locked previews
+  that match profiles already loaded on your grid or chats.
+- **Profile location card**: open a map of the profile's shared or approximate
+  location and get directions.
+- **Home screen widgets**: Inbox, Chats, FAG logo and Recap widgets, with four
+  themes (Steel, Tactical, Leather, Crimson).
+- **Stay active in the background**: keep chats polling for alerts and widgets
+  while the app is not on screen.
+- **Message alerts**: Bark alerts now have an option to hide message text.
+- **Grindr SMS sign-in**: finish a Grindr sign-in with the code Grindr texts.
 
 ## What the app does
 
 - **Nearby**: Sniffies and Grindr profiles in one grid, nearest first. Filters
   for photo, online, network, age, distance, height, weight, body, position and
   tribes.
-- **Profile**: photos, about text, stats and tags, Message and Block.
+- **Profile**: photos, about text, stats and tags, Message and Block, plus a
+  location card with a map and directions.
 - **Chats**: both inboxes merged, newest first, with unread badges.
 - **Chat**: text and photo messages, seen receipts, send a first message. Send
   photos from the phone library on both networks.
 - **Places**: Sniffies places nearby, place pages, who is there, Place Wall and
   directions.
 - **Community**: the Sniffies global chat for your area.
+- **Recent views**: Grindr profiles that viewed you, with matchable locked
+  previews.
 - **Accounts**: sign-in and sign-out for each network, live location, choose a
-  location on a map, default account location, privacy mode (blur photos), Bark
-  message alerts, Away AI replies, a per-chat AI toggle, and Sniffies profile
-  editing.
-- **Harem**: save profiles locally, UID, photos, and info all persist after block as well as if u login to a new account
+  location on a map, default account location, privacy mode (blur photos),
+  widget theme, network logo toggle, background mode, Bark message alerts, Away
+  AI replies, a per-chat AI toggle, and Sniffies profile editing.
+- **Harem**: save profiles locally. UID, photos and info persist after a block,
+  and after you sign in to a new account.
 
 Sign-ins are stored on the phone only: in the iPhone Keychain on iOS, and in
 the app's private storage on Android. AI keys you add stay on the phone too.
 
+## Screenshots
+
+| Nearby | Profile | Chats |
+|:---:|:---:|:---:|
+| <img src="images/preview-grid.png" width="230"> | <img src="images/preview-profile.png" width="230"> | <img src="images/preview-chats.png" width="230"> |
+
+| Recent views | Filters | Home screen widgets |
+|:---:|:---:|:---:|
+| <img src="images/preview-views.png" width="230"> | <img src="images/preview-filters.png" width="230"> | <img src="images/preview-widgets.png" width="300"> |
+
+These mockups use silhouette photos in place of real people.
+
+## Platform pages
+
+Both apps have the same feature set. Pick a platform page for the details:
+
+- **[iPhone](docs/ios.md)** — IPA, signing, widgets, background mode and iOS
+  specifics.
+- **[Android](docs/android.md)** — APK, version code, widgets, background
+  notification and Android specifics.
+
 ## Source code in this repository
 
-This repository is open source
+This repository is open source.
 
 | Path | What it holds |
 |---|---|
 | `server.py` | Python server: Sniffies and Grindr sign-in, grid, chats, places, profile editing, AI replies |
-| `static/` | Web UI (`index.html`, `join.html`, `welcome.html`, logos, map libraries) |
-| `desktop/` | Desktop app wrapper and build scripts for macOS, Windows and Linux |
-| `ai-worker/` | Cloudflare Worker for the optional AI auto-responder | originally just cf but current build supports any llm api key
+| `static/` | Web UI (`index.html`, `join.html`, `welcome.html`, logos, fonts, map libraries) |
+| `ai-worker/` | Cloudflare Worker for the optional AI auto-responder. It started as a Cloudflare Worker, but the current build supports any LLM API key. |
 | `infra/` | AWS CloudFormation templates and Lambda handlers (accounts, AI replies, billing, chat) |
 | `scripts/` | Helper scripts for member plans |
-| `docs/` | Install guides and API notes |
+| `docs/` | Platform pages, install guides and API notes |
 | `releases/` | The latest iPhone and Android builds (`app.ipa`, `app.apk`) |
+| `images/` | App preview images used on this page |
 
+## Risks
 
+- Sniffies and Grindr may block requests from a phone. Sniffies sign-in can use
+  the in-app browser as a workaround.
+- The Grindr connection identifies as Grindr's Android app. This goes against
+  Grindr's terms, and Grindr can ban accounts for it.
+- Automated replies may break site rules. Use them at your own risk.
 
-m
+## License and credit
+
+fagbook is an unofficial client. It is not affiliated with Sniffies or Grindr.

@@ -2,9 +2,9 @@
 
 This page explains how to install the Android app from `releases/app.apk`.
 
-- Version: 0.2.3 (version code 5)
+- Version: 0.4.0 (version code 6)
 - Needs: Android 8.0 or newer
-- Size: about 7.8 MB
+- Size: about 7.6 MB
 - Package name: `website.chillboyzclub.fagbook`
 
 ## Read this first
