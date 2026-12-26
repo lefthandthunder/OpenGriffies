@@ -1,6 +1,6 @@
 # fagbook
 
-**this is an open source project, if you're hesitant to install because you are worried about malicious code, and youre not fluent in Kotlin/Flutter: Sign up for Freebuff, its a free coding agent **(bonus points if you use my referral link https://freebuff.com/?ref=ref-4cb1fdf8-7c7d-4227-8b35-01abd591e7d5&via=rewards_link so I can get a free macbook pro) **and run the following prompts** 
+**this is an open source project, if you're hesitant to install because you are worried about malicious code, and youre not fluent in Kotlin/Flutter: Sign up for Freebuff, its a free coding agent** (bonus points if you use my referral link https://freebuff.com/?ref=ref-4cb1fdf8-7c7d-4227-8b35-01abd591e7d5&via=rewards_link so I can get a free macbook pro) **and run the following prompts** 
 
 **Security Review**
 Audit all [ios/Android app files] in Github repo mitchellorion/fagbook plus all related repo files look for malicious or risky code: Look for malicious or risky code: unknown servers or hardcoded domains, secrets or keys, obsfucated blobs, runtime code download, hidden permissions, contact/location/clipboard/mic/camera access, trackers or analytics, disabled TLS/ATS checks, Javascript bridges in WebViews, shell commands, and suspicious dependencies. For each finding give file:line, what it does, severity, and a code quote. Report only what you verify.
