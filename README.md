@@ -84,7 +84,7 @@ the app's private storage on Android. AI keys you add stay on the phone too.
 |:---:|:---:|:---:|
 | <img src="images/preview-views.png" width="230"> | <img src="images/preview-filters.png" width="230"> | <img src="images/preview-widgets.png" width="300"> |
 
-These mockups use stylized male torso silhouettes in place of real photos.
+These mockups use AI-generated torso images in place of real photos.
 
 ## Platform pages
 
