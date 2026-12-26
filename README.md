@@ -1,5 +1,7 @@
 # fagbook
 
+[Tip me on Venmo](https://venmo.com/u/Mitchell-Beale-2) · [Donate](#donate)
+
 ![fagbook — Sniffies + Grindr. One grid.](images/hero.png)
 
 fagbook is an unofficial mobile client for Sniffies and Grindr. Sign in to one
@@ -127,6 +129,14 @@ risk of a ban, or at least none have been reported as far as I know. I have been
 tinkering with the Sniffies API for a while now and have never been banned for
 it, so you should be good. Still, I take no responsibility for any possible
 account ban. I can only speak from my own experience.
+
+## Donate
+
+fagbook is free. If it helps you, a tip covers build and hosting costs.
+
+[![Donate with Venmo](https://img.shields.io/badge/Venmo-Mitchell--Beale--2-008CFF?style=for-the-badge&logo=venmo&logoColor=white)](https://venmo.com/u/Mitchell-Beale-2)
+
+F-Droid: use the **Donate** link on the app page, or the link above.
 
 ## License and credit
 
