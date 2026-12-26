@@ -1,6 +1,6 @@
 # fagbook
 
-[Tip me on Venmo](https://venmo.com/u/Mitchell-Beale-2) · [Donate](#donate)
+[Tip me on PayPal](https://paypal.me/ctrlaltorionllc) · [Venmo](https://venmo.com/u/Mitchell-Beale-2) · [Donate](#donate)
 
 ![fagbook — Sniffies + Grindr. One grid.](images/hero.png)
 
@@ -134,9 +134,17 @@ account ban. I can only speak from my own experience.
 
 fagbook is free. If it helps you, a tip covers build and hosting costs.
 
+[![Donate with PayPal](https://img.shields.io/badge/PayPal-ctrlaltorionllc-00457C?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/ctrlaltorionllc)
 [![Donate with Venmo](https://img.shields.io/badge/Venmo-Mitchell--Beale--2-008CFF?style=for-the-badge&logo=venmo&logoColor=white)](https://venmo.com/u/Mitchell-Beale-2)
+[![Donate with Solana](https://img.shields.io/badge/Solana-AP2DvRB...cdpxhUx-9945FF?style=for-the-badge&logo=solana&logoColor=white)](https://solscan.io/account/AP2DvRBCtT39LpvWCxD6XYpqwoB7B5CXBtefScdpxhUx)
+[![Donate with Ethereum](https://img.shields.io/badge/Ethereum-0x62a9...9128-3C3C3D?style=for-the-badge&logo=ethereum&logoColor=white)](https://etherscan.io/address/0x62a9d3981f34077e96a20abd60e42ff77d599128)
 
-F-Droid: use the **Donate** link on the app page, or the link above.
+Crypto addresses (tap to copy in your wallet app):
+
+- **Solana (SOL):** `AP2DvRBCtT39LpvWCxD6XYpqwoB7B5CXBtefScdpxhUx`
+- **Ethereum (ETH):** `0x62a9d3981f34077e96a20abd60e42ff77d599128`
+
+F-Droid: use the **Donate** link on the app page, or the links above.
 
 ## License and credit
 
