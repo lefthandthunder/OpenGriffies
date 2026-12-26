@@ -138,6 +138,7 @@ class GrindrClient(session: GrindrSession?, private val persist: (GrindrSession?
             method, url,
             headers(device, sessionId, realDevice, contentType),
             payload, "Grindr",
+            grindr = true,
         )
     }
 

@@ -2,13 +2,20 @@ package website.chillboyzclub.fagbook
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionSpec
+import okhttp3.Dispatcher
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.TlsVersion
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import java.time.OffsetDateTime
 import java.util.Date
+import java.util.concurrent.TimeUnit
 
 class ApiError(val status: Int, override val message: String) : Exception(message)
 
@@ -51,59 +58,105 @@ data class HttpResult(val status: Int, val body: String, val headerFields: Map<S
 }
 
 object HTTP {
+    /**
+     * Cipher suites in the order Grindr's Android app (OkHttp) sends them.
+     * Open Grind documents this list in its Grindr API notes.
+     */
+    private val grindrCiphers = listOf(
+        "TLS_AES_128_GCM_SHA256",
+        "TLS_AES_256_GCM_SHA384",
+        "TLS_CHACHA20_POLY1305_SHA256",
+        "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
+        "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+        "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384",
+        "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+        "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256",
+        "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
+        "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
+        "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
+        "TLS_RSA_WITH_AES_128_GCM_SHA256",
+        "TLS_RSA_WITH_AES_256_GCM_SHA384",
+        "TLS_RSA_WITH_AES_128_CBC_SHA",
+        "TLS_RSA_WITH_AES_256_CBC_SHA",
+    )
+
+    private val modernTls = ConnectionSpec.Builder(ConnectionSpec.MODERN_TLS)
+        .cipherSuites(*grindrCiphers.toTypedArray())
+        .tlsVersions(TlsVersion.TLS_1_3, TlsVersion.TLS_1_2)
+        .build()
+
+    /** Plain client: normal redirects, for photos, maps and AI calls. */
+    private val plainClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(25, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
+
+    /**
+     * Grindr client set up like the official Android app, as Open Grind describes:
+     * HTTP/2 first, no redirects, modern TLS with the app's cipher order,
+     * no more than 20 requests to one host. OkHttp also sends the same HTTP/2
+     * settings (16 MiB window) and adds Accept-Encoding: gzip itself.
+     */
+    private val grindrClient: OkHttpClient by lazy {
+        val dispatcher = Dispatcher().apply { maxRequestsPerHost = 20 }
+        OkHttpClient.Builder()
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+            .connectionSpecs(listOf(modernTls, ConnectionSpec.CLEARTEXT))
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .dispatcher(dispatcher)
+            .connectTimeout(25, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private fun clientFor(grindr: Boolean): OkHttpClient = if (grindr) grindrClient else plainClient
+
     suspend fun send(
         method: String,
         url: String,
         headers: List<Pair<String, String>>,
         body: ByteArray? = null,
         service: String,
+        grindr: Boolean = false,
     ): HttpResult = withContext(Dispatchers.IO) {
-        var conn: HttpURLConnection? = null
         try {
-            conn = URL(url).openConnection() as HttpURLConnection
-            conn.requestMethod = method
-            conn.instanceFollowRedirects = false
-            conn.connectTimeout = 25000
-            conn.readTimeout = 25000
-            conn.useCaches = false
-            for ((k, v) in headers) conn.setRequestProperty(k, v)
-            if (body != null) {
-                conn.doOutput = true
-                conn.setFixedLengthStreamingMode(body.size)
-                conn.outputStream.use { it.write(body) }
+            val builder = Request.Builder().url(url)
+            for ((k, v) in headers) builder.addHeader(k, v)
+            val needsBody = method == "POST" || method == "PUT" || method == "PATCH"
+            val contentType = headers.firstOrNull { it.first.equals("content-type", ignoreCase = true) }?.second
+            val requestBody = when {
+                body != null -> body.toRequestBody(contentType?.toMediaTypeOrNull())
+                needsBody -> ByteArray(0).toRequestBody(null)
+                else -> null
             }
-            val status = conn.responseCode
-            val stream = if (status in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
-            HttpResult(status, text, conn.headerFields ?: emptyMap())
+            builder.method(method, requestBody)
+            val call = clientFor(grindr).newCall(builder.build())
+            call.execute().use { response ->
+                val bytes = response.body?.bytes() ?: ByteArray(0)
+                return@withContext HttpResult(response.code, bytes.toString(Charsets.UTF_8), response.headers.toMultimap())
+            }
         } catch (e: ApiError) {
             throw e
         } catch (e: Exception) {
             throw ApiError(502, "Could not reach $service.")
-        } finally {
-            conn?.disconnect()
         }
     }
 
     /** GET raw bytes, for photos and other binary files. */
     suspend fun getBytes(url: String, headers: List<Pair<String, String>>, service: String): Pair<Int, ByteArray> = withContext(Dispatchers.IO) {
-        var conn: HttpURLConnection? = null
         try {
-            conn = URL(url).openConnection() as HttpURLConnection
-            conn.requestMethod = "GET"
-            conn.instanceFollowRedirects = true
-            conn.connectTimeout = 25000
-            conn.readTimeout = 30000
-            conn.useCaches = false
-            for ((k, v) in headers) conn.setRequestProperty(k, v)
-            val status = conn.responseCode
-            val stream = if (status in 200..299) conn.inputStream else conn.errorStream
-            val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
-            status to bytes
+            val builder = Request.Builder().url(url).get()
+            for ((k, v) in headers) builder.addHeader(k, v)
+            val call = plainClient.newCall(builder.build())
+            call.execute().use { response ->
+                val bytes = response.body?.bytes() ?: ByteArray(0)
+                return@withContext response.code to bytes
+            }
         } catch (e: Exception) {
             throw ApiError(502, "Could not reach $service.")
-        } finally {
-            conn?.disconnect()
         }
     }
 
