@@ -1,0 +1,11 @@
+Version 0.4.0 (F-Droid build F*G):
+- One app for both networks.
+- Online glow on online names.
+- Tiny network logos, with a plain text toggle.
+- Age filter slider.
+- Grindr recent views.
+- Profile location map card.
+- Home screen widgets with four themes.
+- Background mode for alerts and widgets.
+- Hide message text option for Bark alerts.
+- Grindr SMS sign-in.

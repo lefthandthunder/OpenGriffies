@@ -16,19 +16,39 @@ android {
         versionName = "0.4.0"
     }
 
+    val releaseKeystore = file(System.getenv("FAGBOOK_KEYSTORE") ?: "/Users/ec2-user/android-tools/fagbook-release.jks")
+    val hasReleaseKeystore = releaseKeystore.exists()
+
     signingConfigs {
-        create("release") {
-            storeFile = file(System.getenv("FAGBOOK_KEYSTORE") ?: "/Users/ec2-user/android-tools/fagbook-release.jks")
-            storePassword = System.getenv("FAGBOOK_KEYSTORE_PASSWORD") ?: "fagbook-release"
-            keyAlias = "fagbook"
-            keyPassword = System.getenv("FAGBOOK_KEY_PASSWORD") ?: "fagbook-release"
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("FAGBOOK_KEYSTORE_PASSWORD") ?: "fagbook-release"
+                keyAlias = "fagbook"
+                keyPassword = System.getenv("FAGBOOK_KEY_PASSWORD") ?: "fagbook-release"
+            }
+        }
+    }
+
+    flavorDimensions += "store"
+    productFlavors {
+        create("standard") {
+            dimension = "store"
+        }
+        create("fdroid") {
+            dimension = "store"
+            // Separate app: installs next to the normal build. App name is in src/fdroid/res.
+            applicationIdSuffix = ".fdroid"
+            versionNameSuffix = "-fdroid"
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            // No keystore here (for example on the F-Droid build server): build unsigned,
+            // F-Droid signs it. Builds with a keystore still get signed.
+            signingConfig = if (hasReleaseKeystore) signingConfigs.getByName("release") else null
         }
     }
 

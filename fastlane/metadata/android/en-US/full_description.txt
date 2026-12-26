@@ -1,0 +1,16 @@
+F*G (fagbook) is an unofficial mobile client for Sniffies and Grindr.
+
+Sign in to one network or both. See both on one grid. Read and send chats, places and community posts from one app.
+
+Features:
+- Nearby: Sniffies and Grindr profiles in one grid, nearest first. Filters for photo, online, network, age, distance, height, weight, body, position and tribes.
+- Age slider: pick the youngest and oldest age with a two-thumb slider.
+- Profile: photos, about text, stats and tags, Message and Block, plus a map card with directions.
+- Chats: both inboxes merged, text and photo messages, seen receipts.
+- Places and Community: Sniffies places nearby, place pages and the global community chat.
+- Recent views: Grindr profiles that viewed you.
+- Harem: save profiles on the phone.
+- Home screen widgets: Inbox, Chats, FAG logo and Recap.
+- Privacy mode blurs every photo until tapped.
+
+This app is not affiliated with Sniffies or Grindr. Sign-ins stay on the phone. The app depends on the Sniffies and Grindr services.

@@ -114,7 +114,11 @@ apps, written in Swift for iPhone and Kotlin for Android.
 - **iPhone:** open `ios/Chillboyz.xcodeproj` in Xcode. The `Chillboyz` scheme
   builds the app and its widgets.
 - **Android:** open `android/` in Android Studio, or run
-  `gradle assembleRelease` in `android/` with JDK 17 and the Android SDK.
+  `gradle assembleStandardRelease` in `android/` with JDK 17 and the Android
+  SDK. The **fdroid** flavor builds a separate app named **F*G** (package
+  `website.chillboyzclub.fagbook.fdroid`): run `gradle assembleFdroidRelease`.
+  It installs next to the normal app and has its own F-Droid metadata in
+  `fastlane/`.
 
 ## Risks
 
@@ -125,5 +129,8 @@ it, so you should be good. Still, I take no responsibility for any possible
 account ban. I can only speak from my own experience.
 
 ## License and credit
+
+fagbook is free software under the GNU General Public License v3.0. See
+[`LICENSE`](LICENSE).
 
 fagbook is an unofficial client. It is not affiliated with Sniffies or Grindr.
