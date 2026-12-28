@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nearby_scroll_top">К началу списка профилей поблизости</string>
+    <string name="recent_views_scroll_top">К началу списка недавних просмотров</string>
+</resources>

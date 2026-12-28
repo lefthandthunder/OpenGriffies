@@ -411,6 +411,52 @@
           }
         }
       }
+    },
+    "Scroll to top of Nearby": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scroll to top of Nearby"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revenir en haut des profils à proximité"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "К началу списка профилей поблизости"
+          }
+        }
+      }
+    },
+    "Scroll to top of recent views": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scroll to top of recent views"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revenir en haut des vues récentes"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "К началу списка недавних просмотров"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

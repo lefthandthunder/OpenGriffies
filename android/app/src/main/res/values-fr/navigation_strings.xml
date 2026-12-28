@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nearby_scroll_top">Revenir en haut des profils à proximité</string>
+    <string name="recent_views_scroll_top">Revenir en haut des vues récentes</string>
+</resources>

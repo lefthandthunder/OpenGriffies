@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -114,6 +115,18 @@ import java.util.Date
 import java.util.Locale
 
 // MARK: Shared pieces
+
+internal fun Modifier.scrollToTopShortcut(enabled: Boolean, onScroll: () -> Unit): Modifier =
+    onPreviewKeyEvent { event ->
+        if (!enabled || event.key != Key.DirectionUp || !event.isCtrlPressed || !event.isShiftPressed ||
+            event.isAltPressed || event.isMetaPressed
+        ) {
+            false
+        } else {
+            if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) onScroll()
+            true
+        }
+    }
 
 @Composable
 fun WarningBanner(lines: List<String>) {
@@ -689,6 +702,9 @@ fun GridScreen(
     val shown = model.visibleCards
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val gridState = rememberLazyGridState()
+    val showScrollToTop = shown.size > 12
+    val scrollToTop: () -> Unit = { scope.launch { gridState.scrollToItem(0) } }
     var locationMenu by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { model.refreshGrindrViews() }
 
@@ -706,11 +722,19 @@ fun GridScreen(
         if (result.values.any { it }) useLive() else model.notice = "Location permission is needed for live location."
     }
 
-    Column(Modifier.fillMaxSize().background(CB.background)) {
+    Column(
+        Modifier.fillMaxSize().background(CB.background)
+            .scrollToTopShortcut(enabled = showScrollToTop && !locationMenu, onScroll = scrollToTop),
+    ) {
         TopAppBar(
             title = { Text("Nearby", fontWeight = FontWeight.Bold) },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = CB.background, titleContentColor = CB.text),
             actions = {
+                if (showScrollToTop) {
+                    IconButton(onClick = scrollToTop) {
+                        Icon(painterResource(R.drawable.ic_scroll_newest), contentDescription = stringResource(R.string.nearby_scroll_top), tint = CB.blue)
+                    }
+                }
                 Box {
                     IconButton(onClick = { locationMenu = true }) {
                         Text(
@@ -820,6 +844,7 @@ fun GridScreen(
             }
             else -> {
                 androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                    state = gridState,
                     columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 110.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),

@@ -6,122 +6,135 @@ struct GridView: View {
     @State private var showFilters = false
     @State private var showViews = false
 
+    private enum ScrollAnchor: Hashable { case top }
+
     private let columns = [GridItem(.adaptive(minimum: 110), spacing: 2)]
 
     private var shown: [Card] { model.visibleCards }
 
     var body: some View {
         NavigationStack(path: $router.path) {
-            ScrollView {
-                VStack(spacing: 8) {
-                    WarningBanner(lines: model.gridWarnings)
-                        .padding(.horizontal, 8)
-                    if model.filters.isActive && !model.cards.isEmpty {
-                        HStack {
-                            Text("Showing \(shown.count) of \(model.cards.count)")
-                                .foregroundStyle(Color.cbMuted)
-                            Spacer()
-                            Button("Clear filters") { model.filters = GridFilters() }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 8) {
+                        WarningBanner(lines: model.gridWarnings)
+                            .padding(.horizontal, 8)
+                        if model.filters.isActive && !model.cards.isEmpty {
+                            HStack {
+                                Text("Showing \(shown.count) of \(model.cards.count)")
+                                    .foregroundStyle(Color.cbMuted)
+                                Spacer()
+                                Button("Clear filters") { model.filters = GridFilters() }
+                            }
+                            .font(.footnote)
+                            .padding(.horizontal, 10)
                         }
-                        .font(.footnote)
-                        .padding(.horizontal, 10)
-                    }
-                    if shown.isEmpty && model.gridLoadedOnce && !model.loadingGrid {
-                        ContentUnavailableView(
-                            "No one here yet",
-                            systemImage: "person.2.slash",
-                            description: Text(model.filters.isActive ? "No one matches these filters." : "Pull down to refresh, or turn on Live location.")
-                        )
-                        .padding(.top, 60)
-                    }
-                    LazyVGrid(columns: columns, spacing: 2) {
-                        ForEach(shown) { card in
-                            CardCell(card: card) { router.openProfile(card) }
+                        if shown.isEmpty && model.gridLoadedOnce && !model.loadingGrid {
+                            ContentUnavailableView(
+                                "No one here yet",
+                                systemImage: "person.2.slash",
+                                description: Text(model.filters.isActive ? "No one matches these filters." : "Pull down to refresh, or turn on Live location.")
+                            )
+                            .padding(.top, 60)
+                        }
+                        LazyVGrid(columns: columns, spacing: 2) {
+                            ForEach(shown) { card in
+                                CardCell(card: card) { router.openProfile(card) }
+                            }
                         }
                     }
+                    .id(ScrollAnchor.top)
                 }
-            }
-            .background(Color.cbBackground)
-            .refreshable { await model.refreshGrid() }
-            .overlay {
-                if model.loadingGrid && model.cards.isEmpty { ProgressView() }
-            }
-            .navigationTitle("Nearby")
-            .inlineTitle()
-            .routeDestinations()
-            .toolbar {
-                ToolbarItem(placement: .navigation) {
-                    LocationMenu()
+                .background(Color.cbBackground)
+                .refreshable { await model.refreshGrid() }
+                .overlay {
+                    if model.loadingGrid && model.cards.isEmpty { ProgressView() }
                 }
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        showViews = true
-                    } label: {
-                        Image(systemName: "flame")
-                            .overlay(alignment: .topTrailing) {
-                                if let total = model.grindrViews?.total, total > 0 {
-                                    Text("\(min(total, 99))")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundStyle(Color.cbInk)
-                                        .padding(3)
-                                        .background(Color.cbGrindr, in: Circle())
-                                        .offset(x: 9, y: -8)
-                                }
+                .navigationTitle("Nearby")
+                .inlineTitle()
+                .routeDestinations()
+                .toolbar {
+                    if !showFilters && !showViews && router.path.isEmpty && shown.count > 12 {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button("Scroll to top of Nearby", systemImage: "arrow.up.to.line") {
+                                proxy.scrollTo(ScrollAnchor.top, anchor: .top)
                             }
+                            .keyboardShortcut(.upArrow, modifiers: [.command, .shift])
+                        }
                     }
-                    .accessibilityLabel("Grindr recent views")
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        router.openHarem()
-                    } label: {
-                        Image(systemName: "heart")
-                            .overlay(alignment: .topTrailing) {
-                                if !model.harem.isEmpty {
-                                    Text("\(model.harem.count)")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundStyle(Color.cbInk)
-                                        .padding(3)
-                                        .background(Color.cbDanger, in: Circle())
-                                        .offset(x: 9, y: -8)
+                    ToolbarItem(placement: .navigation) {
+                        LocationMenu()
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            showViews = true
+                        } label: {
+                            Image(systemName: "flame")
+                                .overlay(alignment: .topTrailing) {
+                                    if let total = model.grindrViews?.total, total > 0 {
+                                        Text("\(min(total, 99))")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundStyle(Color.cbInk)
+                                            .padding(3)
+                                            .background(Color.cbGrindr, in: Circle())
+                                            .offset(x: 9, y: -8)
+                                    }
                                 }
-                            }
+                        }
+                        .accessibilityLabel("Grindr recent views")
                     }
-                    .accessibilityLabel("Harem")
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        showFilters = true
-                    } label: {
-                        Image(systemName: model.filters.isActive
-                              ? "line.3.horizontal.decrease.circle.fill"
-                              : "line.3.horizontal.decrease.circle")
-                            .overlay(alignment: .topTrailing) {
-                                if model.filters.count > 0 {
-                                    Text("\(model.filters.count)")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundStyle(Color.cbInk)
-                                        .padding(3)
-                                        .background(Color.cbBlue, in: Circle())
-                                        .offset(x: 8, y: -8)
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            router.openHarem()
+                        } label: {
+                            Image(systemName: "heart")
+                                .overlay(alignment: .topTrailing) {
+                                    if !model.harem.isEmpty {
+                                        Text("\(model.harem.count)")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundStyle(Color.cbInk)
+                                            .padding(3)
+                                            .background(Color.cbDanger, in: Circle())
+                                            .offset(x: 9, y: -8)
+                                    }
                                 }
-                            }
+                        }
+                        .accessibilityLabel("Harem")
                     }
-                    .accessibilityLabel("Filters")
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            showFilters = true
+                        } label: {
+                            Image(systemName: model.filters.isActive
+                                  ? "line.3.horizontal.decrease.circle.fill"
+                                  : "line.3.horizontal.decrease.circle")
+                                .overlay(alignment: .topTrailing) {
+                                    if model.filters.count > 0 {
+                                        Text("\(model.filters.count)")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundStyle(Color.cbInk)
+                                            .padding(3)
+                                            .background(Color.cbBlue, in: Circle())
+                                            .offset(x: 8, y: -8)
+                                    }
+                                }
+                        }
+                        .accessibilityLabel("Filters")
+                    }
                 }
-            }
-            .sheet(isPresented: $showFilters) {
-                FiltersView()
-                    .presentationDetents([.large])
-            }
-            .sheet(isPresented: $showViews) {
-                ViewsView()
-            }
-            .task {
-                if !model.gridLoadedOnce { await model.refreshAll() }
-            }
-            .task {
-                await model.refreshGrindrViews()
+                .sheet(isPresented: $showFilters) {
+                    FiltersView()
+                        .presentationDetents([.large])
+                }
+                .sheet(isPresented: $showViews) {
+                    ViewsView()
+                }
+                .task {
+                    if !model.gridLoadedOnce { await model.refreshAll() }
+                }
+                .task {
+                    await model.refreshGrindrViews()
+                }
             }
         }
         .environmentObject(router)

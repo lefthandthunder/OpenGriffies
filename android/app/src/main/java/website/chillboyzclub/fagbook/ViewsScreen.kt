@@ -12,11 +12,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,13 +32,17 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 /**
  * Grindr "Viewed me". Full profiles open when tapped. Free accounts get locked
@@ -49,13 +53,26 @@ import androidx.compose.ui.unit.sp
 fun ViewsScreen(model: AppModel, onBack: () -> Unit, onOpenProfile: (Card) -> Unit) {
     LaunchedEffect(Unit) { model.refreshGrindrViews() }
 
-    Column(Modifier.fillMaxSize().background(CB.background)) {
+    val views = model.grindrViews
+    val gridState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    val showScrollToTop = model.grindrEmail != null && views != null && views.unlocked.size + views.locked.size > 12
+    val scrollToTop: () -> Unit = { scope.launch { gridState.scrollToItem(0) } }
+    Column(
+        Modifier.fillMaxSize().background(CB.background)
+            .scrollToTopShortcut(enabled = showScrollToTop, onScroll = scrollToTop),
+    ) {
         TopAppBar(
             navigationIcon = {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = CB.text) }
             },
             title = { Text("Recent views", fontWeight = FontWeight.Bold) },
             actions = {
+                if (showScrollToTop) {
+                    IconButton(onClick = scrollToTop) {
+                        Icon(painterResource(R.drawable.ic_scroll_newest), contentDescription = stringResource(R.string.recent_views_scroll_top), tint = CB.blue)
+                    }
+                }
                 IconButton(onClick = { model.refreshViews() }) { Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = CB.blue) }
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = CB.background, titleContentColor = CB.text),
@@ -69,7 +86,6 @@ fun ViewsScreen(model: AppModel, onBack: () -> Unit, onOpenProfile: (Card) -> Un
         model.viewsWarning?.let { warning ->
             Text(warning, color = CB.danger, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
         }
-        val views = model.grindrViews
         if (views == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 if (model.loadingViews) CircularProgressIndicator(color = CB.blue)
@@ -77,12 +93,16 @@ fun ViewsScreen(model: AppModel, onBack: () -> Unit, onOpenProfile: (Card) -> Un
             }
             return@Column
         }
-        LazyColumn(
-            Modifier.fillMaxSize(),
+        // Use one lazy grid so rows and locked tiles share one bounded scroll surface.
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 96.dp),
+            state = gridState,
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
                     "${views.total} ${if (views.total == 1) "person viewed" else "people viewed"} your Grindr profile in the last 7 days.",
                     color = CB.text,
@@ -92,15 +112,15 @@ fun ViewsScreen(model: AppModel, onBack: () -> Unit, onOpenProfile: (Card) -> Un
                 )
             }
             if (views.unlocked.isEmpty() && views.locked.isEmpty()) {
-                item {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     Text("No views yet.", color = CB.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 20.dp))
                 }
             }
             if (views.unlocked.isNotEmpty()) {
-                item {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     Text("Viewed you", color = CB.text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }
-                items(views.unlocked, key = { "v:${it.id}" }) { viewer ->
+                items(views.unlocked, key = { "v:${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { viewer ->
                     ViewerRow(viewer) {
                         onOpenProfile(
                             Card(
@@ -117,35 +137,25 @@ fun ViewsScreen(model: AppModel, onBack: () -> Unit, onOpenProfile: (Card) -> Un
                 }
             }
             if (views.locked.isNotEmpty()) {
-                item {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Text("More viewers", color = CB.text, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
                         Text(views.locked.size.toString(), color = CB.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-                item {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 96.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                        userScrollEnabled = false,
+                items(views.locked, key = { "l:${it.id}" }) { viewer ->
+                    Box(
+                        Modifier
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(CB.card),
                     ) {
-                        items(views.locked, key = { "l:${it.id}" }) { viewer ->
-                            Box(
-                                Modifier
-                                    .aspectRatio(1f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(CB.card),
-                            ) {
-                                RemoteImage(viewer.photo, modifier = Modifier.fillMaxSize(), eyeSize = 20, privacy = true)
-                                Box(
-                                    Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.65f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text("🔒", fontSize = 10.sp)
-                                }
-                            }
+                        RemoteImage(viewer.photo, modifier = Modifier.fillMaxSize(), eyeSize = 20, privacy = true)
+                        Box(
+                            Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.65f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("🔒", fontSize = 10.sp)
                         }
                     }
                 }
