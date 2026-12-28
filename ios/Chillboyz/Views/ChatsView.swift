@@ -2,7 +2,27 @@ import SwiftUI
 
 struct ChatsView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @StateObject private var router = Router()
+    @State private var filter: InboxFilter = .all
+
+    private enum InboxFilter: String, CaseIterable {
+        case all = "All chats"
+        case unread = "Unread"
+        case online = "Online"
+
+        func includes(_ conversation: Conversation) -> Bool {
+            switch self {
+            case .all: return true
+            case .unread: return conversation.unread > 0
+            case .online: return conversation.online
+            }
+        }
+    }
+
+    private var filteredConversations: [Conversation] {
+        model.conversations.filter(filter.includes)
+    }
 
     var body: some View {
         NavigationStack(path: $router.path) {
@@ -11,7 +31,7 @@ struct ChatsView: View {
                     WarningBanner(lines: model.chatWarnings)
                         .listRowBackground(Color.clear)
                 }
-                ForEach(model.conversations) { convo in
+                ForEach(filteredConversations, id: \.inboxID) { convo in
                     HStack(spacing: 12) {
                         // Tap the photo to open that person's profile.
                         Button {
@@ -24,7 +44,7 @@ struct ChatsView: View {
                                 .overlay(Circle().stroke(Color.of(convo.source), lineWidth: 2))
                         }
                         .buttonStyle(.borderless)
-                        .accessibilityLabel("Open profile")
+                        .accessibilityLabel("Open profile for \(target(for: convo).title)")
                         NavigationLink(value: Route.chat(target(for: convo))) {
                             ConversationRow(convo: convo)
                         }
@@ -44,11 +64,38 @@ struct ChatsView: View {
                         ContentUnavailableView("No chats yet", systemImage: "bubble.left.and.bubble.right",
                                                description: Text("Messages from Sniffies and Grindr show up here."))
                     }
+                } else if filteredConversations.isEmpty {
+                    VStack(spacing: 12) {
+                        Label(filter == .unread ? "No unread chats" : "No online chats", systemImage: "line.3.horizontal.decrease.circle")
+                            .foregroundStyle(Color.cbMuted)
+                        Button("Show all chats") { filter = .all }
+                    }
                 }
             }
             .refreshable { await model.refreshChats() }
             .navigationTitle("Chats")
             .inlineTitle()
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if voiceOverEnabled {
+                        Button("Refresh chats", systemImage: "arrow.clockwise") {
+                            Task { await model.refreshChats() }
+                        }
+                        .disabled(model.loadingChats)
+                    }
+                    Menu {
+                        Picker("Chat filter", selection: $filter) {
+                            ForEach(InboxFilter.allCases, id: \.self) { filter in
+                                Text(filter.rawValue).tag(filter)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: filter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                    }
+                    .accessibilityLabel("Filter chats")
+                    .accessibilityValue(filter.rawValue)
+                }
+            }
             .routeDestinations()
             .onChange(of: model.pendingChat) { _, target in
                 openPending(target)
@@ -76,6 +123,10 @@ struct ChatsView: View {
         let title = convo.name.isEmpty ? (convo.age.map(String.init) ?? convo.source.label) : convo.name
         return ChatTarget(conversationId: convo.conversationId, userId: convo.userId, source: convo.source, title: title, photo: convo.photo)
     }
+}
+
+private extension Conversation {
+    var inboxID: String { "\(source):\(conversationId)" }
 }
 
 struct ConversationRow: View {
@@ -106,10 +157,13 @@ struct ConversationRow: View {
                         .padding(.vertical, 2)
                         .background(Color.cbBlue, in: Capsule())
                         .foregroundStyle(Color.cbInk)
+                        .accessibilityLabel("\(convo.unread) unread messages")
                 }
             }
         }
         .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(convo.online ? "Online" : "")
     }
 
     private var title: String {

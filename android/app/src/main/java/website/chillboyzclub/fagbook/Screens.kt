@@ -2,6 +2,7 @@ package website.chillboyzclub.fagbook
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.text.format.DateFormat
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -58,6 +59,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +69,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -79,6 +88,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.coroutines.resume
@@ -871,31 +881,54 @@ fun CardCell(card: Card, onClick: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatsScreen(model: AppModel, onOpen: (Conversation) -> Unit, onOpenProfile: (Card) -> Unit) {
+    var filter by rememberSaveable { mutableStateOf(InboxFilter.All) }
+    var showFilters by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(CB.background)) {
         TopAppBar(
-            title = { Text("Chats", fontWeight = FontWeight.Bold) },
+            title = { Text("Chats", fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }) },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = CB.background, titleContentColor = CB.text),
             actions = {
-                IconButton(onClick = { model.refreshChats() }) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = CB.blue)
+                Box {
+                    TextButton(onClick = { showFilters = true }) {
+                        Text(filter.label)
+                    }
+                    DropdownMenu(expanded = showFilters, onDismissRequest = { showFilters = false }) {
+                        InboxFilter.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.label) },
+                                onClick = { filter = option; showFilters = false },
+                            )
+                        }
+                    }
+                }
+                IconButton(onClick = { model.refreshChats() }, enabled = !model.loadingChats) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Refresh chats", tint = CB.blue)
                 }
             },
         )
         WarningBanner(model.chatWarnings)
-        val list = model.conversations
+        val list = model.conversations.filter(filter::includes)
         when {
-            list.isEmpty() && model.loadingChats -> {
+            model.conversations.isEmpty() && model.loadingChats -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = CB.blue)
                 }
             }
-            list.isEmpty() -> {
+            model.conversations.isEmpty() -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         "No chats yet.\nMessages from Sniffies and Grindr show up here.",
                         color = CB.muted,
                         textAlign = TextAlign.Center,
                     )
+                }
+            }
+            list.isEmpty() -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(if (filter == InboxFilter.Unread) "No unread chats" else "No online chats", color = CB.muted)
+                        TextButton(onClick = { filter = InboxFilter.All }) { Text("Show all chats") }
+                    }
                 }
             }
             else -> {
@@ -909,12 +942,23 @@ fun ChatsScreen(model: AppModel, onOpen: (Conversation) -> Unit, onOpenProfile: 
     }
 }
 
+private enum class InboxFilter(val label: String) {
+    All("All chats"), Unread("Unread"), Online("Online");
+
+    fun includes(conversation: Conversation): Boolean = when (this) {
+        All -> true
+        Unread -> conversation.unread > 0
+        Online -> conversation.online
+    }
+}
+
 @Composable
 fun ConversationRow(convo: Conversation, onClick: () -> Unit, onOpenProfile: (() -> Unit)? = null) {
     Row(
         Modifier
             .fillMaxWidth()
             .clickable { onClick() }
+            .semantics { if (convo.online) stateDescription = "Online" }
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -957,7 +1001,8 @@ fun ConversationRow(convo: Conversation, onClick: () -> Unit, onOpenProfile: (()
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(CB.blue)
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                            .clearAndSetSemantics { contentDescription = "${convo.unread} unread messages" },
                     )
                 }
             }
@@ -982,6 +1027,7 @@ fun ChatScreen(
     var draft by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var sendError by remember { mutableStateOf<String?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var showDrawer by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -1042,21 +1088,25 @@ fun ChatScreen(
     fun send() {
         val text = draft
         if (text.isBlank() || sending) return
+        sending = true
+        sendError = null
         scope.launch {
-            sending = true
             try {
                 val convoId = model.send(target, text)
-                draft = ""
+                if (draft == text) draft = ""
                 if (target.conversationId == null && convoId != null) {
                     target = target.copy(conversationId = convoId)
                 } else {
                     load()
                 }
                 model.refreshChats()
-            } catch (e: Exception) {
-                error = e.message ?: "Could not send."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                sendError = "Could not confirm delivery. Check the thread before sending again."
+            } finally {
+                sending = false
             }
-            sending = false
         }
     }
 
@@ -1120,8 +1170,10 @@ fun ChatScreen(
                 }
             }
         }
-        error?.let {
-            Text(it, color = CB.danger, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+        (sendError ?: error)?.let {
+            Text(it, color = CB.danger, fontSize = 13.sp, modifier = Modifier
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite })
         }
         Row(
             Modifier
@@ -1136,7 +1188,7 @@ fun ChatScreen(
             }
             OutlinedTextField(
                 value = draft,
-                onValueChange = { draft = it },
+                onValueChange = { draft = it; sendError = null },
                 placeholder = { Text("Message") },
                 modifier = Modifier.weight(1f).heightIn(max = 130.dp),
                 shape = RoundedCornerShape(20.dp),
@@ -1148,7 +1200,7 @@ fun ChatScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = CB.blue, contentColor = CB.ink),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
             ) {
-                Text(if (sending) "…" else "Send", fontWeight = FontWeight.Bold)
+                Text(if (sending) "Sending…" else "Send", fontWeight = FontWeight.Bold)
             }
         }
         if (showDrawer) {
@@ -1226,12 +1278,13 @@ fun Bubble(message: Message, seen: Boolean, onOpenPhoto: (() -> Unit)? = null) {
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (message.mine) CB.blue else CB.card)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .clearAndSetSemantics { contentDescription = if (message.mine) "You: $text" else "From contact: $text" },
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 message.at?.let {
-                    Text(SimpleDateFormat("h:mm a", Locale.US).format(Date(it)), color = CB.muted, fontSize = 10.sp)
+                    Text(DateFormat.getTimeFormat(LocalContext.current).format(Date(it)), color = CB.muted, fontSize = 10.sp)
                 }
                 if (seen) Text("· Seen", color = CB.muted, fontSize = 10.sp)
             }

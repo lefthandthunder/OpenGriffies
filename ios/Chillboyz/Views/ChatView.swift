@@ -12,6 +12,7 @@ struct ChatView: View {
     @State private var draft = ""
     @State private var sending = false
     @State private var error: String?
+    @State private var sendError: String?
     @State private var loaded = false
     @State private var showPhotoDrawer = false
     @State private var viewerPhoto: PhotoView?
@@ -55,8 +56,8 @@ struct ChatView: View {
                 }
             }
 
-            if let error {
-                Text(error)
+            if let visibleError = sendError ?? error {
+                Text(visibleError)
                     .font(.footnote)
                     .foregroundStyle(Color.cbDanger)
                     .padding(.horizontal)
@@ -75,6 +76,7 @@ struct ChatView: View {
                 .disabled(sending)
                 .accessibilityLabel("Photo drawer")
                 TextField("Message", text: $draft, axis: .vertical)
+                    .onChange(of: draft) { _, _ in sendError = nil }
                     .lineLimit(1...5)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
@@ -85,6 +87,7 @@ struct ChatView: View {
                     Image(systemName: sending ? "ellipsis.circle.fill" : "arrow.up.circle.fill")
                         .font(.system(size: 32))
                 }
+                .accessibilityLabel(sending ? "Sending message" : "Send message")
                 .disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(.horizontal, 10)
@@ -225,19 +228,23 @@ struct ChatView: View {
 
     private func send() async {
         let text = draft
+        guard !sending, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         sending = true
+        sendError = nil
         defer { sending = false }
         do {
             let convoId = try await model.send(text, to: target)
-            draft = ""
+            if draft == text { draft = "" }
             if target.conversationId == nil, let convoId {
                 target.conversationId = convoId   // Restarts the polling task on the new thread.
             } else {
                 await load()
             }
             Task { await model.refreshChats() }
+        } catch is CancellationError {
+            // Leaving the chat is not a delivery result.
         } catch {
-            self.error = error.localizedDescription
+            sendError = "Could not confirm delivery. Check the thread before sending again."
         }
     }
 }
@@ -263,6 +270,7 @@ struct Bubble: View {
                         .background(message.mine ? Color.cbBlue : Color.cbCard, in: RoundedRectangle(cornerRadius: 16))
                         .foregroundStyle(message.mine ? Color.cbInk : Color.cbText)
                         .textSelection(.enabled)
+                        .accessibilityLabel(message.mine ? "You: \(text)" : "From contact: \(text)")
                 }
                 HStack(spacing: 4) {
                     if let at = message.at {
