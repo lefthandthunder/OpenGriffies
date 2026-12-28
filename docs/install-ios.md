@@ -9,45 +9,28 @@ This page explains how to install the iPhone app from `releases/app.ipa`.
 
 ## Read this first
 
-fagbook is not on the App Store. The IPA file is **unsigned**. iOS will not
-open it directly from Safari, Files, AirDrop or Mail. You must sign it with an
-Apple ID and install it with a computer. A free Apple ID works, but the app
-stops opening after 7 days. To renew it, install it again.
+Installing the app on iPhone is hard and finicky. Read all of this before you start.
 
-## What you need
+- **You need LocalDevVPN.** As far as I know, the IPA will not install without LocalDevVPN. A recent fix may exist that changes this, but it is not confirmed. Do not count on installing without LocalDevVPN.
+- **You must have downloaded the app from the App Store before.** The app was on the App Store earlier. Your Apple ID must have downloaded it there before. If your Apple ID never downloaded the app from the App Store, the IPA will not install.
+- **The app is not on the App Store now.** You cannot download it from the App Store today.
 
-- An iPhone with iOS 17.0 or newer and a cable.
-- A Mac (macOS 11 or newer) or a Windows PC (Windows 10 or newer).
-- A free Apple ID.
+## How I installed it (ILoader)
 
-## Option A: Sideloadly (Mac or Windows)
+I used ILoader and its **Import IPA** option.
 
-1. Download the file `releases/app.ipa` from this repository to your computer.
-2. Install Sideloadly from <https://sideloadly.io>.
-3. Connect the iPhone to the computer and trust the computer on the phone.
-   On Windows, install the Apple Devices app from the Microsoft Store first.
-4. Open Sideloadly. Pick your iPhone.
-5. Drag `app.ipa` into the IPA box.
-6. Enter your Apple ID.
-7. Click **Start**. Sideloadly signs the app and sends it to the phone. Enter
-   the password or code when it asks.
-8. On the iPhone, open **Settings → General → VPN & Device Management**. Tap
-   your Apple ID and tap **Trust**.
-9. Open the fagbook app.
+1. Download `releases/app.ipa` from this repository to the iPhone. You can open the link in Safari.
+2. Install LocalDevVPN on the iPhone and turn it on. Keep it on during the install.
+3. Install ILoader on the iPhone and open it. Sign in with the Apple ID that downloaded the app from the App Store before.
+4. Tap **Import IPA** in ILoader and pick the `app.ipa` file.
+5. Select the app, then tap install and follow the prompt on the screen.
+6. After the install finishes, open the fagbook app. If iOS asks you to trust the developer, open **Settings → General → VPN & Device Management**, tap your Apple ID and tap **Trust**.
 
-## Option B: AltStore (Mac or Windows)
+## If it does not work
 
-1. Install AltServer on your computer from <https://altstore.io>.
-2. Connect the iPhone and install AltStore on it.
-3. On the computer, use **AltServer → Sideload .ipa**. Pick `releases/app.ipa`.
-4. Enter your Apple ID when it asks.
-5. Open the app from AltStore.
-
-## If the app does not open
-
-- Make sure you trusted the developer profile in **Settings → General → VPN & Device Management**.
-- The app needs iOS 17.0 or newer. Check **Settings → General → About → iOS Version**.
-- A free Apple ID signs the app for 7 days. Install it again to renew it.
+- Check that LocalDevVPN is on.
+- Check that you signed in with the Apple ID that downloaded the app from the App Store before.
+- A free Apple ID signs the app for 7 days. The app stops opening when the signing expires. Import the IPA again to renew it.
 - If Sniffies blocks the sign-in, use the browser sign-in option on the welcome screen.
 
 ## Use the app on the phone only
