@@ -1,152 +1,109 @@
 # fagbook
 
-**this is an open source project, if you're hesitant to install because you are worried about malicious code, and youre not fluent in Kotlin/Flutter: Sign up for Freebuff, its a free coding agent** (bonus points if you use my referral link https://freebuff.com/?ref=ref-4cb1fdf8-7c7d-4227-8b35-01abd591e7d5&via=rewards_link so I can get a free macbook pro) **and run the following prompts** 
-
-**Security Review**
-Audit all [ios/Android app files] in Github repo mitchellorion/fagbook plus all related repo files look for malicious or risky code: Look for malicious or risky code: unknown servers or hardcoded domains, secrets or keys, obsfucated blobs, runtime code download, hidden permissions, contact/location/clipboard/mic/camera access, trackers or analytics, disabled TLS/ATS checks, Javascript bridges in WebViews, shell commands, and suspicious dependencies. For each finding give file:line, what it does, severity, and a code quote. Report only what you verify.
-
-**Rebuild it locally** 
-go to terminal/powershell and run the following commands 
-windows:
-winget install npm nodejs 
-npm install -g freebuff
-freebuff 
-
-As custom with apple youll have to do an extra step: Install the package manager Homebrew (google this im too lazy)
-
-brew install npm nodejs
-npm install -g freebuff
-freebuff
-
-THEN:
-
-Clone the repo, check for malicious code malicious or risky code: Look for malicious or risky code: unknown servers or hardcoded domains, secrets or keys, obsfucated blobs, runtime code download, hidden permissions, contact/location/clipboard/mic/camera access, trackers or analytics, disabled TLS/ATS checks, Javascript bridges in WebViews, shell commands, and suspicious dependencies remove them and then build it for [Android/Ios --choose one--] install all required dependencies and walk me through install instructions
-
-[Tip me on PayPal](https://paypal.me/ctrlaltorionllc) · [Venmo](https://venmo.com/u/Mitchell-Beale-2) · [Donate](#donate)
-
 ![fagbook — Sniffies + Grindr. One grid.](images/hero.png)
 
-fagbook is an unofficial mobile client for Sniffies and Grindr that unlocks and ads a handful of both previously pay-walled features as well as a few new ones. We are not affiliated with Sniffies or Grindr.
+fagbook is an open-source, unofficial mobile client for Sniffies and Grindr. It brings both services into one app, with features that may otherwise require a paid membership, plus a few extras of its own.
 
-Features included - **no membership required**:
+fagbook is not affiliated with Sniffies or Grindr.
 
+[Download for iPhone](releases/app.ipa) · [Download for Android](releases/app.apk) · [Build from source](#build-from-source) · [Donate](#donate)
 
-**Grindr**
-- Unlimited Profiles
-- Full Viewed Me unlocked
+## Features
+
+The project lists these features as available without a membership:
+
+### Grindr
+
+- Unlimited profiles
+- Full Viewed Me
 - Read receipts
-- More Filtering Options
-- IOS widgets for random stats, as well as recent chats
-- Location Spoofing
+- Additional filters
+- iOS widgets for recent chats and stats
+- Location spoofing
 
-**Sniffies**
-- Read receipts
-- More Filtering Options
-- The ability to create an anon account to swap to at anytime
-- See who blocked you **this feature is reliant on the previous, as it has to pull UIDs and then find the accounts which it cant do on your account since you are blocked**
-- Save profiles locally that persist even if the user deletes or blocks
-- Location Spoofing
+### Sniffies
 
+- Read receipts and additional filters
+- Switch to an anonymous account
+- See who blocked you using the anonymous account to find profiles unavailable to your main account
+- Save profiles locally, including profiles later deleted or blocked
+- Location spoofing
 
-## Download
+## Download and install
 
-| Platform | File | Version | Needs |
-|---|---|---|---|
-| iPhone | [`releases/app.ipa`](releases/app.ipa) | 0.4.0 | iOS 17.0 or newer |
-| Android | [`releases/app.apk`](releases/app.apk) | 0.4.0 | Android 8.0 or newer |
+| Platform | Download | Version | Minimum OS |
+| --- | --- | --- | --- |
+| iPhone | [app.ipa](releases/app.ipa) | 0.4.0 | iOS 17.0 |
+| Android | [app.apk](releases/app.apk) | 0.4.0 | Android 8.0 |
 
-Platform pages:
+- **iPhone:** The app is not on the App Store. The IPA is unsigned, so you'll need a computer and an Apple ID to sign and sideload it. See the [iPhone install guide](docs/install-ios.md) and [platform details](docs/ios.md).
+- **Android:** The app is not on Google Play. Download and install the APK directly. See the [Android install guide](docs/install-android.md) and [platform details](docs/android.md).
 
-- [fagbook on iPhone](docs/ios.md)
-- [fagbook on Android](docs/android.md)
+## Privacy and account risks
 
-Install guides:
+The project describes sign-ins as stored on the device: in the iPhone Keychain on iOS and in app-private storage on Android. It also says AI keys you add stay on the phone. You can inspect the source and configuration yourself; open source alone is not a guarantee of security.
 
-- [Install on iPhone](docs/install-ios.md)
-- [Install on Android](docs/install-android.md)
+This project builds on [OpenGrind](https://github.com/search?q=OpenGrind&type=repositories). The author has not personally experienced a ban while experimenting with the Sniffies API, but that does not guarantee your account is safe. Unofficial clients may violate a service's terms and could result in account restrictions or a ban.
 
-The iPhone app is not on the App Store. The IPA file is unsigned, so you must
-sign it with an Apple ID and a computer tool such as Sideloadly or AltStore.
-The Android app is not on Google Play. Install the APK directly on the phone.
- 
-Sign-ins are stored on the phone only: in the iPhone Keychain on iOS, and in
-the app's private storage on Android. AI keys you add stay on the phone too.
+## Review the code
 
-## Screenshots
+If you're unsure about installing an unofficial app, you can review the source yourself or use a coding assistant to help. An automated review can miss issues; check its findings and the code before deciding whether to install.
 
-| Nearby | Profile | Chats |
-|:---:|:---:|:---:|
-| <img src="images/preview-grid.png" width="230"> | <img src="images/preview-profile.png" width="230"> | <img src="images/preview-chats.png" width="230"> |
+For example, [Freebuff](https://freebuff.com/docs/install) is a coding assistant you can use in a terminal. If you'd like to support the project, here's my [Freebuff referral link](https://freebuff.com/?ref=ref-4cb1fdf8-7c7d-4227-8b35-01abd591e7d5&via=rewards_link) — bonus points if it helps me get a free MacBook Pro.
 
-| Recent views | Filters | Home screen widgets |
-|:---:|:---:|:---:|
-| <img src="images/preview-views.png" width="230"> | <img src="images/preview-filters.png" width="230"> | <img src="images/preview-widgets.png" width="300"> |
+To use the CLI, install [Node.js](https://nodejs.org/) and Git, then run:
 
-These mockups use stylized male torso silhouettes in place of real photos.
+```bash
+npm install -g freebuff
+git clone https://github.com/mitchellorion/fagbook.git
+cd fagbook
+freebuff
+```
 
-## Platform pages
+Try this review prompt:
 
-Both apps have the same feature set. Pick a platform page for the details:
+```text
+Audit the iOS and Android app files in mitchellorion/fagbook, along with related repository files, for malicious or risky code. Look for unfamiliar servers or hardcoded domains, exposed secrets or keys, obfuscated blobs, runtime code downloads, permissions, access to contacts, location, clipboard, microphone or camera, trackers or analytics, disabled TLS or ATS checks, JavaScript bridges in WebViews, shell commands and suspicious dependencies. For each verified finding, give the file and line, a code quote, what it does and its severity. Report only what you can verify, and distinguish expected behavior from actual risks.
+```
 
-- **[iPhone](docs/ios.md)** — IPA, signing, widgets, background mode and iOS
-  specifics.
-- **[Android](docs/android.md)** — APK, version code, widgets, background
-  notification and Android specifics.
+To ask for help building, try:
 
-## Source code in this repository
-
-This repository is open source. It holds the full source code for both mobile
-apps, written in Swift for iPhone and Kotlin for Android.
-
-| Path | What it holds |
-|---|---|
-| `ios/` | iPhone app source in Swift: Xcode project (`Chillboyz.xcodeproj`), app code, widgets (`ChillboyzWidgets/`), assets and config |
-| `android/` | Android app source in Kotlin: Gradle project, app code (`app/src/main/java/website/chillboyzclub/fagbook/`), resources, widgets and manifest |
-| `ai-worker/` | Cloudflare Worker for the optional AI auto-responder. It started as a Cloudflare Worker, but the current build supports any LLM API key. |
-| `infra/` | AWS CloudFormation templates and Lambda handlers (accounts, AI replies, billing, chat) |
-| `scripts/` | Helper scripts for member plans |
-| `docs/` | Platform pages, install guides and API notes |
-| `releases/` | The latest iPhone and Android builds (`app.ipa`, `app.apk`) |
-| `images/` | App preview images used on this page |
+```text
+Help me review and build this repository for [Android/iOS]. Identify required dependencies, explain any risks you find, and walk me through building and installing the app. Don't remove or change code without explaining the change first.
+```
 
 ## Build from source
 
-- **iPhone:** open `ios/Chillboyz.xcodeproj` in Xcode. The `Chillboyz` scheme
-  builds the app and its widgets.
-- **Android:** open `android/` in Android Studio, or run
-  `gradle assembleStandardRelease` in `android/` with JDK 17 and the Android
-  SDK. The **fdroid** flavor builds a separate app named **F*G** (package
-  `website.chillboyzclub.fagbook.fdroid`): run `gradle assembleFdroidRelease`.
-  It installs next to the normal app and has its own F-Droid metadata in
-  `fastlane/`.
+The mobile apps are written in Swift for iPhone and Kotlin for Android.
 
-## Risks
+- **iPhone:** Open `ios/Chillboyz.xcodeproj` in Xcode. The `Chillboyz` scheme builds the app and widgets.
+- **Android:** Open `android/` in Android Studio, or run `gradle assembleStandardRelease` from that directory with JDK 17 and the Android SDK.
+- **F-Droid flavor:** Run `gradle assembleFdroidRelease` from `android/`. This builds a separate app named **F*G** (`website.chillboyzclub.fagbook.fdroid`) that can be installed alongside the standard app. Its F-Droid metadata is in `fastlane/`.
 
-This project is based on OpenGrind, an open source Grindr client. So there is no
-risk of a ban, or at least none have been reported as far as I know. I have been
-tinkering with the Sniffies API for a while now and have never been banned for
-it, so you should be good. Still, I take no responsibility for any possible
-account ban. I can only speak from my own experience.
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `ios/` | Swift app, Xcode project, widgets, assets and configuration |
+| `android/` | Kotlin app, Gradle project, widgets, resources and manifest |
+| `ai-worker/` | Worker for the optional AI auto-responder; the project describes support for LLM API keys |
+| `infra/` | AWS CloudFormation templates and Lambda handlers for accounts, AI replies, billing and chat |
+| `scripts/` | Helper scripts for member plans |
+| `docs/` | Platform pages, install guides and API notes |
+| `releases/` | iPhone and Android builds |
+| `images/` | App preview images |
 
 ## Donate
 
-fagbook is free. If it helps you, a tip covers build and hosting costs.
+fagbook is free. If it helps you, a tip helps cover build and hosting costs.
 
-[![Donate with PayPal](https://img.shields.io/badge/PayPal-ctrlaltorionllc-00457C?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/ctrlaltorionllc)
-[![Donate with Venmo](https://img.shields.io/badge/Venmo-Mitchell--Beale--2-008CFF?style=for-the-badge&logo=venmo&logoColor=white)](https://venmo.com/u/Mitchell-Beale-2)
-[![Donate with Solana](https://img.shields.io/badge/Solana-AP2DvRB...cdpxhUx-9945FF?style=for-the-badge&logo=solana&logoColor=white)](https://solscan.io/account/AP2DvRBCtT39LpvWCxD6XYpqwoB7B5CXBtefScdpxhUx)
-[![Donate with Ethereum](https://img.shields.io/badge/Ethereum-0x62a9...9128-3C3C3D?style=for-the-badge&logo=ethereum&logoColor=white)](https://etherscan.io/address/0x62a9d3981f34077e96a20abd60e42ff77d599128)
-
-Crypto addresses (tap to copy in your wallet app):
+[PayPal](https://paypal.me/ctrlaltorionllc) · [Venmo](https://venmo.com/u/Mitchell-Beale-2)
 
 - **Solana (SOL):** `AP2DvRBCtT39LpvWCxD6XYpqwoB7B5CXBtefScdpxhUx`
 - **Ethereum (ETH):** `0x62a9d3981f34077e96a20abd60e42ff77d599128`
 
-F-Droid: use the **Donate** link on the app page, or the links above.
+F-Droid users can also use the Donate link on the app page.
 
 ## License and credit
 
-fagbook is free software under the GNU General Public License v3.0. See
-[`LICENSE`](LICENSE).
-
-fagbook is an unofficial client. It is not affiliated with Sniffies or Grindr.
+fagbook is free software under the GNU General Public License v3.0. See [LICENSE](LICENSE). It is an unofficial client and is not affiliated with Sniffies or Grindr.
