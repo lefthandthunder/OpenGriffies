@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nearby_scroll_top">Scroll to top of Nearby</string>
+    <string name="recent_views_scroll_top">Scroll to top of recent views</string>
+    <string name="nearby_refresh">Refresh Nearby</string>
+</resources>

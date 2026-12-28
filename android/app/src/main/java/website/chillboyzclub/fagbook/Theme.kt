@@ -1,5 +1,7 @@
 package website.chillboyzclub.fagbook
 
+import android.app.UiModeManager
+import android.os.Build
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,11 +15,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -30,6 +35,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -41,13 +47,17 @@ import androidx.compose.material.icons.filled.AccountCircle
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 
+private val LocalIncreasedContrast = staticCompositionLocalOf { false }
+
 /** The desktop app's palette (static/index.html :root), as the iOS app uses. */
 object CB {
     val background = Color(0xFF0B0B0B)
     val card = Color(0xFF171717)
-    val line = Color(0xFF2A2A2A)
+    val line: Color
+        @Composable get() = if (LocalIncreasedContrast.current) Color(0xFF8B8B8B) else Color(0xFF2A2A2A)
     val text = Color(0xFFF5F5F5)
-    val muted = Color(0xFF9A9A9A)
+    val muted: Color
+        @Composable get() = if (LocalIncreasedContrast.current) Color(0xFFE0E0E0) else Color(0xFF9A9A9A)
     val blue = Color(0xFF87D9F5)
     val ink = Color(0xFF0B1A2E)
     val danger = Color(0xFFFF6B6B)
@@ -81,6 +91,30 @@ fun TextStyle.onlineGlow(online: Boolean): TextStyle =
 
 @Composable
 fun FagbookTheme(content: @Composable () -> Unit) {
+    val increased = if (Build.VERSION.SDK_INT >= 34) systemIncreasedContrast() else false
+    CompositionLocalProvider(LocalIncreasedContrast provides increased) {
+        FagbookMaterialTheme(content)
+    }
+}
+
+@androidx.annotation.RequiresApi(34)
+@Composable
+private fun systemIncreasedContrast(): Boolean {
+    val context = LocalContext.current
+    val manager = remember(context) { context.getSystemService(UiModeManager::class.java) }
+        ?: return false
+    var increased by remember(manager) { mutableStateOf(manager.contrast > 0f) }
+    DisposableEffect(manager, context) {
+        val listener = UiModeManager.ContrastChangeListener { increased = it > 0f }
+        manager.addContrastChangeListener(context.mainExecutor, listener)
+        increased = manager.contrast > 0f
+        onDispose { manager.removeContrastChangeListener(listener) }
+    }
+    return increased
+}
+
+@Composable
+private fun FagbookMaterialTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = CB.blue,

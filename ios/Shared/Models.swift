@@ -196,6 +196,7 @@ struct DrawerPhoto: Identifiable, Hashable {
     let urls: [URL]
     let sniffiesFile: String?
     let grindrMediaId: String?
+    var sniffiesGeneration: UInt64? = nil
 }
 
 struct Profile: Identifiable {
@@ -409,6 +410,7 @@ struct ChatTarget: Hashable {
     let source: Source
     var title: String
     var photo: [URL]
+    var sniffiesGeneration: UInt64? = nil
 }
 
 struct Thread {

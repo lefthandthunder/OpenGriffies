@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inbox_title">Чаты</string>
+    <string name="inbox_all">Все чаты</string>
+    <string name="inbox_unread">Непрочитанные</string>
+    <string name="inbox_online">В сети</string>
+    <string name="inbox_filter">Фильтровать чаты</string>
+    <string name="inbox_refresh">Обновить чаты</string>
+    <string name="inbox_empty">Чатов пока нет.\nЗдесь будут сообщения из Sniffies и Grindr.</string>
+    <string name="inbox_empty_unread">Нет непрочитанных чатов</string>
+    <string name="inbox_empty_online">Нет собеседников в сети</string>
+    <string name="inbox_show_all">Показать все чаты</string>
+    <string name="inbox_own_preview">Вы: %1$s</string>
+    <string name="inbox_open_profile">Открыть профиль: %1$s</string>
+    <plurals name="inbox_unread_count">
+        <item quantity="one">%d непрочитанное сообщение</item>
+        <item quantity="few">%d непрочитанных сообщения</item>
+        <item quantity="many">%d непрочитанных сообщений</item>
+        <item quantity="other">%d непрочитанных сообщений</item>
+    </plurals>
+    <string name="inbox_chat_options">Действия для чата с %1$s</string>
+    <string name="inbox_pin">Закрепить чат</string>
+    <string name="inbox_unpin">Открепить чат</string>
+    <string name="inbox_pinned">Закреплён</string>
+    <string name="inbox_pinned_online">Закреплён, в сети</string>
+    <string name="inbox_scroll_top">Прокрутить к началу списка чатов</string>
+</resources>

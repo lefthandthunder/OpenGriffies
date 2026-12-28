@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        model = AppModel(applicationContext)
+        model = AppState.model(applicationContext)
         PrivacyState.on = model.privacyMode
         NetworkLogosState.on = model.networkLogos
         widgetOpen = parseWidgetOpen(intent)
@@ -122,15 +122,6 @@ class MainActivity : ComponentActivity() {
         AppState.foreground = false
         super.onPause()
     }
-}
-
-fun chatTargetFor(convo: Conversation): ChatTarget {
-    val title = when {
-        convo.name.isNotEmpty() -> convo.name
-        convo.age != null -> convo.age.toString()
-        else -> convo.source.label
-    }
-    return ChatTarget(convo.conversationId, convo.userId, convo.source, title, convo.photo)
 }
 
 private fun cardTitle(card: Card): String {
@@ -175,11 +166,13 @@ fun Root(
         if (open.kind == "chat" && !open.userId.isNullOrBlank() && open.source != null) {
             val source = if (open.source == "grindr") Source.grindr else Source.sniffies
             val convo = model.conversations.firstOrNull {
-                it.source == source && (it.conversationId == open.conversationId || it.userId == open.userId)
+                it.source == source && if (source == Source.sniffies) {
+                    it.conversationId == open.conversationId && it.userId == open.userId
+                } else (it.conversationId == open.conversationId || it.userId == open.userId)
             }
             val target = if (convo != null) {
-                chatTargetFor(convo)
-            } else {
+                model.chatTargetFor(convo)
+            } else if (source == Source.grindr) {
                 val title = listOfNotNull(open.name?.takeIf { it.isNotBlank() }, source.label).firstOrNull() ?: source.label
                 ChatTarget(
                     conversationId = open.conversationId,
@@ -188,9 +181,9 @@ fun Root(
                     title = title,
                     photo = listOfNotNull(open.photo?.takeIf { it.isNotBlank() }),
                 )
-            }
+            } else null
             tab = 1
-            stack = listOf(Screen.Chat(target))
+            stack = target?.let { listOf(Screen.Chat(it)) } ?: emptyList()
         } else if (open.kind == "tab") {
             tab = open.tab.coerceIn(0, 4)
             stack = emptyList()
@@ -201,10 +194,12 @@ fun Root(
     LaunchedEffect(model.signedInAnywhere) {
         if (model.signedInAnywhere && !model.gridLoadedOnce) model.refreshAll()
     }
+    LaunchedEffect(model.sniffiesInboxGeneration) { photoView = null }
+
     // Keep the inbox fresh while signed in.
     LaunchedEffect(model.signedInAnywhere) {
         while (model.signedInAnywhere) {
-            model.refreshChats()
+            if (AppState.foreground) model.refreshChats()
             delay(20_000)
         }
     }
@@ -228,13 +223,14 @@ fun Root(
                     onOpenPhoto = { photoView = it },
                     onOpenSpot = { stack = stack + Screen.Spot(it) },
                 )
-                is Screen.Chat -> ChatScreen(
+                is Screen.Chat -> if (model.isCurrentChat(current.target)) ChatScreen(
                     model = model,
                     initial = current.target,
                     onBack = { stack = stack.dropLast(1) },
                     onOpenProfile = { stack = stack + Screen.Profile(it) },
                     onOpenPhoto = { photoView = it },
                 )
+                else LaunchedEffect(current) { stack = emptyList() }
                 is Screen.Spot -> ProfileSpotScreen(
                     spot = current.spot,
                     onBack = { stack = stack.dropLast(1) },
@@ -328,16 +324,18 @@ fun Root(
                         )
                         1 -> ChatsScreen(
                             model = model,
-                            onOpen = { stack = stack + Screen.Chat(chatTargetFor(it)) },
+                            onOpen = { stack = stack + Screen.Chat(model.chatTargetFor(it)) },
                             onOpenProfile = { stack = stack + Screen.Profile(it) },
                         )
                         2 -> PlacesScreen(model) { stack = stack + Screen.PlaceDetail(it) }
-                        3 -> CommunityScreen(
-                            model = model,
-                            onOpenProfile = { stack = stack + Screen.Profile(it) },
-                            onOpenHarem = { stack = stack + Screen.Harem },
-                            onOpenPhoto = { photoView = it },
-                        )
+                        3 -> androidx.compose.runtime.key(model.sniffiesInboxGeneration) {
+                            CommunityScreen(
+                                model = model,
+                                onOpenProfile = { stack = stack + Screen.Profile(it) },
+                                onOpenHarem = { stack = stack + Screen.Harem },
+                                onOpenPhoto = { photoView = it },
+                            )
+                        }
                         else -> AccountsScreen(
                             model = model,
                             onEditProfile = { stack = stack + Screen.EditProfile },

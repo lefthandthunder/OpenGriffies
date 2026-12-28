@@ -139,6 +139,7 @@ class SniffiesClient(session: SniffiesSession?, private val persist: (SniffiesSe
 
     val signedIn: Boolean get() = session?.signedIn == true
     val email: String? get() = session?.email
+    val inboxAccountId: String? get() = session?.takeIf { it.signedIn }?.userId?.takeIf { it.isNotEmpty() }
     val country: String get() = session?.country ?: "US"
     val homeCoords: LatLng? get() = session?.homeCoords
 
@@ -175,16 +176,20 @@ class SniffiesClient(session: SniffiesSession?, private val persist: (SniffiesSe
         val fresh = result.cookies()
         if (fresh.isNotEmpty()) {
             synchronized(this) {
-                session?.let { s ->
-                    s.jar.putAll(fresh)
-                    persist(s)
-                }
+                requireCurrentSession(current)
+                current.jar.putAll(fresh)
+                persist(current)
             }
         }
+        requireCurrentSession(current)
         if (result.status == 401) {
             throw ApiError(401, "Sniffies asked you to sign in again.")
         }
         return result
+    }
+
+    private fun requireCurrentSession(expected: SniffiesSession?) {
+        if (session !== expected) throw ApiError(409, "Sniffies session changed. Reopen this view.")
     }
 
     private fun errorMessage(result: HttpResult): String {
@@ -770,14 +775,15 @@ class SniffiesClient(session: SniffiesSession?, private val persist: (SniffiesSe
 
     /** Log out on Sniffies too, then forget the session. Anonymous profiles are deleted on log out. */
     suspend fun endSession() {
-        if (session?.signedIn == true) {
+        val expected = session
+        if (expected?.signedIn == true) {
             try {
                 api("PUT", "/api/user/logout", JSONObject())
             } catch (e: Exception) {
                 // Best effort: always forget the local session.
             }
         }
-        logout()
+        if (session === expected) logout()
     }
 
     /**
@@ -877,7 +883,9 @@ class SniffiesClient(session: SniffiesSession?, private val persist: (SniffiesSe
     /** Upload a JPEG to Sniffies chat media, register it, and remember it in your saved chat photos. */
     suspend fun uploadChatPhoto(jpeg: ByteArray): String {
         val fileName = randomName() + "-chat-pic.jpeg"
+        val expected = session
         s3Upload("chat", fileName, jpeg)
+        requireCurrentSession(expected)
         requireOK(api("POST", "/api/visitor/current/set-chat-photo", JSONObject().put("fileName", fileName)), setOf(200, 201))
         noteChatPhoto(fileName)
         return fileName

@@ -115,7 +115,7 @@ struct PhotoDrawerView: View {
     @State private var error: String?
     @State private var showPicker = false
 
-    private let columns = [GridItem(.adaptive(minimum: 92), spacing: 8)]
+    private let columns = [GridItem(.adaptive(minimum: 88), spacing: 8)]
 
     var body: some View {
         NavigationStack {
@@ -142,13 +142,13 @@ struct PhotoDrawerView: View {
                             .padding(.vertical, 20)
                     } else {
                         LazyVGrid(columns: columns, spacing: 8) {
-                            ForEach(photos) { photo in
+                            ForEach(Array(photos.enumerated()), id: \.element.id) { index, photo in
                                 Button {
                                     Task { await sendSaved(photo) }
                                 } label: {
-                                    RemoteImage(urls: photo.urls, privacy: false)
-                                        .aspectRatio(1, contentMode: .fill)
-                                        .frame(width: 92, height: 92)
+                                    Color.cbCard
+                                        .aspectRatio(1, contentMode: .fit)
+                                        .overlay { RemoteImage(urls: photo.urls, privacy: false) }
                                         .clipShape(RoundedRectangle(cornerRadius: 10))
                                         .overlay(alignment: .topLeading) {
                                             SourceTag(source: photo.source)
@@ -156,6 +156,8 @@ struct PhotoDrawerView: View {
                                         }
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityLabel("Saved photo \(index + 1), \(photo.source.label)")
+                                .accessibilityHint("Sends this photo")
                                 .disabled(busy)
                             }
                         }

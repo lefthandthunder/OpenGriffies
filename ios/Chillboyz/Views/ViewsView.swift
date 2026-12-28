@@ -6,50 +6,63 @@ struct ViewsView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var router = Router()
 
+    private enum ScrollAnchor: Hashable { case top }
+
     private let columns = [GridItem(.adaptive(minimum: 104), spacing: 8)]
 
     var body: some View {
         NavigationStack(path: $router.path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if let warning = model.viewsWarning {
-                        Text(warning)
-                            .font(.footnote)
-                            .foregroundStyle(Color.cbDanger)
-                    }
-                    if let views = model.grindrViews {
-                        header(views)
-                        if !views.unlocked.isEmpty {
-                            unlocked(views.unlocked)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        if let warning = model.viewsWarning {
+                            Text(warning)
+                                .font(.footnote)
+                                .foregroundStyle(Color.cbDanger)
                         }
-                        if !views.locked.isEmpty {
-                            locked(views.locked)
-                        }
-                        if views.unlocked.isEmpty && views.locked.isEmpty {
-                            Text("No views yet.")
+                        if let views = model.grindrViews {
+                            header(views)
+                            if !views.unlocked.isEmpty {
+                                unlocked(views.unlocked)
+                            }
+                            if !views.locked.isEmpty {
+                                locked(views.locked)
+                            }
+                            if views.unlocked.isEmpty && views.locked.isEmpty {
+                                Text("No views yet.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(Color.cbMuted)
+                            }
+                        } else if model.loadingViews {
+                            ProgressView()
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 40)
+                        } else {
+                            Text("Sign in to Grindr to see recent views.")
                                 .font(.subheadline)
                                 .foregroundStyle(Color.cbMuted)
                         }
-                    } else if model.loadingViews {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 40)
-                    } else {
-                        Text("Sign in to Grindr to see recent views.")
-                            .font(.subheadline)
-                            .foregroundStyle(Color.cbMuted)
                     }
+                    .padding()
+                    .id(ScrollAnchor.top)
                 }
-                .padding()
-            }
-            .background(Color.cbBackground)
-            .refreshable { await model.refreshGrindrViews(force: true) }
-            .navigationTitle("Recent views")
-            .inlineTitle()
-            .routeDestinations()
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Done") { dismiss() }
+                .background(Color.cbBackground)
+                .refreshable { await model.refreshGrindrViews(force: true) }
+                .navigationTitle("Recent views")
+                .inlineTitle()
+                .routeDestinations()
+                .toolbar {
+                    if router.path.isEmpty, let views = model.grindrViews, views.unlocked.count + views.locked.count > 12 {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button("Scroll to top of recent views", systemImage: "arrow.up.to.line") {
+                                proxy.scrollTo(ScrollAnchor.top, anchor: .top)
+                            }
+                            .keyboardShortcut(.upArrow, modifiers: [.command, .shift])
+                        }
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Done") { dismiss() }
+                    }
                 }
             }
         }

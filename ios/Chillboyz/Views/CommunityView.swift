@@ -4,6 +4,7 @@ import SwiftUI
 /// The public Sniffies community chat for the area your location is set to.
 struct CommunityView: View {
     @EnvironmentObject private var model: AppModel
+    let generation: UInt64
     @StateObject private var router = Router()
     @State private var draft = ""
     @State private var sending = false
@@ -132,11 +133,11 @@ struct CommunityView: View {
                 PhotoDrawerView(
                     hint: "Posts to the community chat with your caption.",
                     onSaved: { photo in
-                        try await model.sendDrawerPhotoToCommunity(photo, caption: draft)
+                        try await model.sendDrawerPhotoToCommunity(photo, caption: draft, generation: generation)
                         draft = ""
                     },
                     onNew: { data in
-                        try await model.sendCommunityPhoto(data, caption: draft)
+                        try await model.sendCommunityPhoto(data, caption: draft, generation: generation)
                         draft = ""
                     }
                 )
@@ -178,7 +179,7 @@ struct CommunityView: View {
         sending = true
         defer { sending = false }
         do {
-            try await model.sendCommunity(text)
+            try await model.sendCommunity(text, generation: generation)
             draft = ""
             error = nil
         } catch {

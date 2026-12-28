@@ -46,7 +46,13 @@ struct RootView: View {
         .onOpenURL { url in
             if let target = WidgetDeepLink.chatTarget(from: url) {
                 tab = 1
-                model.pendingChat = target
+                if target.source == .grindr {
+                    model.pendingChat = target
+                } else if let convo = model.conversations.first(where: {
+                    $0.source == .sniffies && $0.conversationId == target.conversationId && $0.userId == target.userId
+                }) {
+                    model.pendingChat = model.chatTarget(for: convo)
+                }
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -90,7 +96,8 @@ struct RootView: View {
                     PlacesView()
                         .tabItem { Label("Places", systemImage: "mappin.and.ellipse") }
                         .tag(2)
-                    CommunityView()
+                    CommunityView(generation: model.sniffiesInboxGeneration)
+                        .id(model.sniffiesInboxGeneration)
                         .tabItem { Label("Community", systemImage: "person.3.fill") }
                         .tag(3)
                     NavigationStack { AccountsView() }

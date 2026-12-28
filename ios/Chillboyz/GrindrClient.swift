@@ -60,6 +60,10 @@ actor GrindrClient {
 
     var signedIn: Bool { session?.signedIn == true }
     var email: String? { session?.email }
+    var inboxAccountID: String? {
+        guard let session, session.signedIn, !session.profileId.isEmpty else { return nil }
+        return session.profileId
+    }
     var savedGeohash: String? {
         guard let hash = session?.geohash, Geohash.isValid(hash) else { return nil }
         return hash

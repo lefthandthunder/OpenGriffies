@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -105,6 +106,24 @@ fun AccountsScreen(
         SignInCard(model, Source.grindr)
         if (model.grindrEmail != null) {
             OutlinedButton(onClick = onViews, modifier = Modifier.fillMaxWidth()) { Text("Recent views (Grindr)") }
+        }
+
+        var neutralIcon by remember(context) { mutableStateOf(LauncherIcon.isNeutral(context)) }
+        var iconChangeFailed by remember { mutableStateOf(false) }
+        Card(stringResource(R.string.launcher_icon_title)) {
+            Text(stringResource(R.string.launcher_icon_description), color = CB.muted, fontSize = 12.sp)
+            OutlinedButton(
+                onClick = {
+                    iconChangeFailed = !LauncherIcon.setNeutral(context, !neutralIcon)
+                    neutralIcon = LauncherIcon.isNeutral(context)
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(if (neutralIcon) R.string.launcher_icon_restore else R.string.launcher_icon_neutral))
+            }
+            if (iconChangeFailed) {
+                Text(stringResource(R.string.launcher_icon_error), color = CB.text, fontSize = 12.sp)
+            }
         }
 
         // Anonymous mode

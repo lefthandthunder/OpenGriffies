@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="launcher_icon_title">Значок на главном экране</string>
+    <string name="launcher_icon_description">Используйте нейтральный значок. Название приложения и уведомления не изменятся. Возможно, значок придётся снова добавить на главный экран.</string>
+    <string name="launcher_icon_neutral">Использовать нейтральный значок</string>
+    <string name="launcher_icon_restore">Восстановить исходный значок</string>
+    <string name="launcher_icon_error">Не удалось изменить значок. Повторите попытку в приложении.</string>
+</resources>

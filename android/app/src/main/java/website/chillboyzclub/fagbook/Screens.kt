@@ -2,6 +2,7 @@ package website.chillboyzclub.fagbook
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.text.format.DateFormat
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -11,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -35,6 +38,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -58,15 +64,36 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -79,6 +106,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.coroutines.resume
@@ -87,6 +115,18 @@ import java.util.Date
 import java.util.Locale
 
 // MARK: Shared pieces
+
+internal fun Modifier.scrollToTopShortcut(enabled: Boolean, onScroll: () -> Unit): Modifier =
+    onPreviewKeyEvent { event ->
+        if (!enabled || event.key != Key.DirectionUp || !event.isCtrlPressed || !event.isShiftPressed ||
+            event.isAltPressed || event.isMetaPressed
+        ) {
+            false
+        } else {
+            if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) onScroll()
+            true
+        }
+    }
 
 @Composable
 fun WarningBanner(lines: List<String>) {
@@ -662,6 +702,9 @@ fun GridScreen(
     val shown = model.visibleCards
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val gridState = rememberLazyGridState()
+    val showScrollToTop = shown.size > 12
+    val scrollToTop: () -> Unit = { scope.launch { gridState.scrollToItem(0) } }
     var locationMenu by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { model.refreshGrindrViews() }
 
@@ -679,11 +722,19 @@ fun GridScreen(
         if (result.values.any { it }) useLive() else model.notice = "Location permission is needed for live location."
     }
 
-    Column(Modifier.fillMaxSize().background(CB.background)) {
+    Column(
+        Modifier.fillMaxSize().background(CB.background)
+            .scrollToTopShortcut(enabled = showScrollToTop && !locationMenu, onScroll = scrollToTop),
+    ) {
         TopAppBar(
-            title = { Text("Nearby", fontWeight = FontWeight.Bold) },
+            title = { Text("Nearby", fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }) },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = CB.background, titleContentColor = CB.text),
             actions = {
+                if (showScrollToTop) {
+                    IconButton(onClick = scrollToTop) {
+                        Icon(painterResource(R.drawable.ic_scroll_newest), contentDescription = stringResource(R.string.nearby_scroll_top), tint = CB.blue)
+                    }
+                }
                 Box {
                     IconButton(onClick = { locationMenu = true }) {
                         Text(
@@ -765,7 +816,7 @@ fun GridScreen(
                     }
                 }
                 IconButton(onClick = { model.refreshGrid() }) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = CB.blue)
+                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.nearby_refresh), tint = CB.blue)
                 }
             },
         )
@@ -793,6 +844,7 @@ fun GridScreen(
             }
             else -> {
                 androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                    state = gridState,
                     columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 110.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -816,12 +868,17 @@ fun cardCaption(card: Card): String {
 
 @Composable
 fun CardCell(card: Card, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val identity = card.name.ifBlank { card.source.label }
+    val openLabel = stringResource(R.string.inbox_open_profile, identity)
     Box(
         Modifier
             .aspectRatio(1f)
             .clip(RoundedCornerShape(2.dp))
             .background(CB.card)
-            .clickable { onClick() },
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { if (cardCaption(card).isBlank()) contentDescription = openLabel },
     ) {
         RemoteImage(
             card.photo,
@@ -829,7 +886,6 @@ fun CardCell(card: Card, onClick: () -> Unit) {
             fill = true,
             privacy = true,
             eyeSize = 28,
-            onTap = onClick,
         )
         Box(Modifier.align(Alignment.TopStart).padding(5.dp)) { SourceTag(card.source) }
         if (card.unread > 0) {
@@ -863,6 +919,9 @@ fun CardCell(card: Card, onClick: () -> Unit) {
                 maxLines = 1,
             )
         }
+        if (focused) {
+            Box(Modifier.matchParentSize().border(3.dp, CB.blue, RoundedCornerShape(2.dp)))
+        }
     }
 }
 
@@ -871,37 +930,96 @@ fun CardCell(card: Card, onClick: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatsScreen(model: AppModel, onOpen: (Conversation) -> Unit, onOpenProfile: (Card) -> Unit) {
-    Column(Modifier.fillMaxSize().background(CB.background)) {
+    var filter by rememberSaveable { mutableStateOf(InboxFilter.All) }
+    var showFilters by remember { mutableStateOf(false) }
+    val pins = model.inboxPins
+    val (pinnedChats, otherChats) = model.conversations.filter(filter::includes).partition {
+        model.inboxPinKey(it)?.let(pins::contains) == true
+    }
+    val list = pinnedChats + otherChats
+    val listState = rememberLazyListState()
+    val scrollScope = rememberCoroutineScope()
+    val filterLabel = stringResource(filter.label)
+    val scrollToTop: () -> Unit = { scrollScope.launch { listState.scrollToItem(0) } }
+    Column(
+        Modifier.fillMaxSize().background(CB.background).onPreviewKeyEvent { event ->
+            if (showFilters || !event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) {
+                false
+            } else if (event.key == Key.DirectionUp && event.isShiftPressed && list.isNotEmpty()) {
+                if (event.type == KeyEventType.KeyDown) scrollToTop()
+                true
+            } else if (event.key == Key.R && !event.isShiftPressed) {
+                if (event.type == KeyEventType.KeyDown && !model.loadingChats) model.refreshChats()
+                true
+            } else false
+        },
+    ) {
         TopAppBar(
-            title = { Text("Chats", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.inbox_title), fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }) },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = CB.background, titleContentColor = CB.text),
             actions = {
-                IconButton(onClick = { model.refreshChats() }) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = CB.blue)
+                if (list.size > 12) {
+                    IconButton(onClick = scrollToTop) {
+                        Icon(painterResource(R.drawable.ic_scroll_newest), contentDescription = stringResource(R.string.inbox_scroll_top), tint = CB.blue)
+                    }
+                }
+                Box {
+                    IconButton(onClick = { showFilters = true }, modifier = Modifier.semantics { stateDescription = filterLabel }) {
+                        Icon(Icons.Default.List, contentDescription = stringResource(R.string.inbox_filter), tint = CB.blue)
+                    }
+                    DropdownMenu(expanded = showFilters, onDismissRequest = { showFilters = false }) {
+                        InboxFilter.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(stringResource(option.label)) },
+                                trailingIcon = if (option == filter) {
+                                    { Icon(Icons.Default.Check, contentDescription = null) }
+                                } else null,
+                                onClick = { filter = option; showFilters = false },
+                            )
+                        }
+                    }
+                }
+                IconButton(onClick = { model.refreshChats() }, enabled = !model.loadingChats) {
+                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.inbox_refresh), tint = CB.blue)
                 }
             },
         )
         WarningBanner(model.chatWarnings)
-        val list = model.conversations
         when {
-            list.isEmpty() && model.loadingChats -> {
+            model.conversations.isEmpty() && model.loadingChats -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = CB.blue)
                 }
             }
-            list.isEmpty() -> {
+            model.conversations.isEmpty() -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        "No chats yet.\nMessages from Sniffies and Grindr show up here.",
+                        stringResource(R.string.inbox_empty),
                         color = CB.muted,
                         textAlign = TextAlign.Center,
                     )
                 }
             }
+            list.isEmpty() -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(stringResource(if (filter == InboxFilter.Unread) R.string.inbox_empty_unread else R.string.inbox_empty_online), color = CB.muted)
+                        TextButton(onClick = { filter = InboxFilter.All }) { Text(stringResource(R.string.inbox_show_all)) }
+                    }
+                }
+            }
             else -> {
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize().focusGroup(), state = listState) {
                     items(list, key = { "${it.source}:${it.conversationId}" }) { convo ->
-                        ConversationRow(convo, onClick = { onOpen(convo) }, onOpenProfile = { onOpenProfile(model.cardFor(convo)) })
+                        val pinKey = model.inboxPinKey(convo)
+                        val pinned = pinKey?.let(pins::contains) == true
+                        ConversationRow(
+                            convo = convo,
+                            pinned = pinned,
+                            onSetPinned = pinKey?.let { key -> { newValue -> model.setInboxPinned(newValue, convo, key) } },
+                            onClick = { onOpen(convo) },
+                            onOpenProfile = { onOpenProfile(model.cardFor(convo)) },
+                        )
                     }
                 }
             }
@@ -909,27 +1027,65 @@ fun ChatsScreen(model: AppModel, onOpen: (Conversation) -> Unit, onOpenProfile: 
     }
 }
 
+private enum class InboxFilter(val label: Int) {
+    All(R.string.inbox_all), Unread(R.string.inbox_unread), Online(R.string.inbox_online);
+
+    fun includes(conversation: Conversation): Boolean = when (this) {
+        All -> true
+        Unread -> conversation.unread > 0
+        Online -> conversation.online
+    }
+}
+
 @Composable
-fun ConversationRow(convo: Conversation, onClick: () -> Unit, onOpenProfile: (() -> Unit)? = null) {
+private fun ConversationRow(
+    convo: Conversation,
+    pinned: Boolean,
+    onSetPinned: ((Boolean) -> Unit)?,
+    onClick: () -> Unit,
+    onOpenProfile: () -> Unit,
+) {
+    var chatFocused by remember { mutableStateOf(false) }
+    var profileFocused by remember { mutableStateOf(false) }
+    var optionsFocused by remember { mutableStateOf(false) }
+    var showOptions by remember { mutableStateOf(false) }
+    val chatState = when {
+        pinned && convo.online -> stringResource(R.string.inbox_pinned_online)
+        pinned -> stringResource(R.string.inbox_pinned)
+        convo.online -> stringResource(R.string.inbox_online)
+        else -> null
+    }
+    val displayName = convo.name.ifEmpty { convo.age?.toString() ?: convo.source.label }
+    val profileLabel = stringResource(R.string.inbox_open_profile, displayName)
+    val title = if (convo.name.isNotEmpty() && convo.age != null) "${convo.name}, ${convo.age}" else displayName
+    // Sibling click targets give keyboards and screen readers distinct profile and chat actions.
     Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.clickable(enabled = onOpenProfile != null) { onOpenProfile?.invoke() }) {
+        Box(
+            Modifier
+                .then(if (profileFocused) Modifier.border(2.dp, CB.blue, RoundedCornerShape(8.dp)) else Modifier)
+                .onFocusChanged { profileFocused = it.isFocused }
+                .clickable(role = Role.Button, onClick = onOpenProfile)
+                .semantics { contentDescription = profileLabel }
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        ) {
             Avatar(convo.photo, convo.source, convo.online)
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(
+            Modifier.weight(1f)
+                .then(if (chatFocused) Modifier.border(2.dp, CB.blue, RoundedCornerShape(8.dp)) else Modifier)
+                .onFocusChanged { chatFocused = it.isFocused }
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics { if (chatState != null) stateDescription = chatState }
+                .padding(start = 4.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SourceTag(convo.source)
-                val title = when {
-                    convo.name.isNotEmpty() && convo.age != null -> "${convo.name}, ${convo.age}"
-                    convo.name.isNotEmpty() -> convo.name
-                    convo.age != null -> convo.age.toString()
-                    else -> convo.source.label
+                if (pinned) {
+                    Icon(painterResource(R.drawable.ic_chat_pin), contentDescription = null, tint = CB.blue, modifier = Modifier.size(14.dp))
                 }
                 Text(
                     title,
@@ -940,7 +1096,8 @@ fun ConversationRow(convo: Conversation, onClick: () -> Unit, onOpenProfile: (()
                 Text(timeAgo(convo.lastAt), color = CB.muted, fontSize = 12.sp)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val preview = (if (convo.mine) "You: " else "") + convo.preview.ifEmpty { "…" }
+                val snippet = convo.preview.ifEmpty { "…" }
+                val preview = if (convo.mine) stringResource(R.string.inbox_own_preview, snippet) else snippet
                 Text(
                     preview,
                     color = if (convo.unread > 0) CB.text else CB.muted,
@@ -949,6 +1106,7 @@ fun ConversationRow(convo: Conversation, onClick: () -> Unit, onOpenProfile: (()
                     modifier = Modifier.weight(1f),
                 )
                 if (convo.unread > 0) {
+                    val unreadLabel = pluralStringResource(R.plurals.inbox_unread_count, convo.unread, convo.unread)
                     Text(
                         convo.unread.toString(),
                         color = CB.ink,
@@ -957,7 +1115,29 @@ fun ConversationRow(convo: Conversation, onClick: () -> Unit, onOpenProfile: (()
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(CB.blue)
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                            .clearAndSetSemantics { contentDescription = unreadLabel },
+                    )
+                }
+            }
+        }
+        if (onSetPinned != null) {
+            Box {
+                IconButton(
+                    onClick = { showOptions = true },
+                    modifier = Modifier
+                        .then(if (optionsFocused) Modifier.border(2.dp, CB.blue, CircleShape) else Modifier)
+                        .onFocusChanged { optionsFocused = it.isFocused },
+                ) {
+                    Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.inbox_chat_options, displayName), tint = CB.blue)
+                }
+                DropdownMenu(expanded = showOptions, onDismissRequest = { showOptions = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(if (pinned) R.string.inbox_unpin else R.string.inbox_pin)) },
+                        onClick = {
+                            showOptions = false
+                            onSetPinned(!pinned)
+                        },
                     )
                 }
             }
@@ -982,8 +1162,10 @@ fun ChatScreen(
     var draft by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var sendError by remember { mutableStateOf<String?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var showDrawer by remember { mutableStateOf(false) }
+    LaunchedEffect(model.sniffiesInboxGeneration) { showDrawer = false }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -1042,21 +1224,25 @@ fun ChatScreen(
     fun send() {
         val text = draft
         if (text.isBlank() || sending) return
+        sending = true
+        sendError = null
         scope.launch {
-            sending = true
             try {
                 val convoId = model.send(target, text)
-                draft = ""
+                if (draft == text) draft = ""
                 if (target.conversationId == null && convoId != null) {
                     target = target.copy(conversationId = convoId)
                 } else {
                     load()
                 }
                 model.refreshChats()
-            } catch (e: Exception) {
-                error = e.message ?: "Could not send."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                sendError = "Could not confirm delivery. Check the thread before sending again."
+            } finally {
+                sending = false
             }
-            sending = false
         }
     }
 
@@ -1120,8 +1306,10 @@ fun ChatScreen(
                 }
             }
         }
-        error?.let {
-            Text(it, color = CB.danger, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+        (sendError ?: error)?.let {
+            Text(it, color = CB.danger, fontSize = 13.sp, modifier = Modifier
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite })
         }
         Row(
             Modifier
@@ -1136,7 +1324,7 @@ fun ChatScreen(
             }
             OutlinedTextField(
                 value = draft,
-                onValueChange = { draft = it },
+                onValueChange = { draft = it; sendError = null },
                 placeholder = { Text("Message") },
                 modifier = Modifier.weight(1f).heightIn(max = 130.dp),
                 shape = RoundedCornerShape(20.dp),
@@ -1148,7 +1336,7 @@ fun ChatScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = CB.blue, contentColor = CB.ink),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
             ) {
-                Text(if (sending) "…" else "Send", fontWeight = FontWeight.Bold)
+                Text(if (sending) "Sending…" else "Send", fontWeight = FontWeight.Bold)
             }
         }
         if (showDrawer) {
@@ -1226,12 +1414,13 @@ fun Bubble(message: Message, seen: Boolean, onOpenPhoto: (() -> Unit)? = null) {
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (message.mine) CB.blue else CB.card)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .clearAndSetSemantics { contentDescription = if (message.mine) "You: $text" else "From contact: $text" },
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 message.at?.let {
-                    Text(SimpleDateFormat("h:mm a", Locale.US).format(Date(it)), color = CB.muted, fontSize = 10.sp)
+                    Text(DateFormat.getTimeFormat(LocalContext.current).format(Date(it)), color = CB.muted, fontSize = 10.sp)
                 }
                 if (seen) Text("· Seen", color = CB.muted, fontSize = 10.sp)
             }

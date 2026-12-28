@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -44,6 +44,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -141,18 +145,21 @@ fun PhotoDrawerDialog(
                 Text("No saved photos yet. Tap New photo to send one.", color = CB.muted, modifier = Modifier.padding(vertical = 20.dp))
             } else {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 92.dp),
+                    columns = GridCells.Adaptive(minSize = 88.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(vertical = 8.dp),
                     modifier = Modifier.weight(1f),
                 ) {
-                    items(photos, key = { it.id }) { photo ->
+                    itemsIndexed(photos, key = { _, photo -> photo.id }) { index, photo ->
+                        val label = stringResource(R.string.saved_photo_accessibility, index + 1, photo.source.label)
+                        val sendLabel = stringResource(R.string.send_saved_photo_accessibility)
                         Box(
                             Modifier
                                 .aspectRatio(1f)
                                 .background(CB.card, RoundedCornerShape(10.dp))
-                                .clickable(enabled = !busy) {
+                                .semantics { contentDescription = label }
+                                .clickable(enabled = !busy, role = Role.Button, onClickLabel = sendLabel) {
                                     scope.launch {
                                         busy = true
                                         error = null
