@@ -1,0 +1,47 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:      # gives you a "Run workflow" button
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build archive (unsigned)
+        run: |
+          xcodebuild archive \
+            -project ios/Chillboyz.xcodeproj \
+            -scheme Chillboyz \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/Chillboyz.xcarchive \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            DEVELOPMENT_TEAM=""
+
+      - name: Package IPA
+        run: |
+          APP=$(find build/Chillboyz.xcarchive/Products/Applications -maxdepth 1 -name '*.app' | head -1)
+          echo "App: $APP"
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          cd build
+          zip -qry fagbook-unsigned.ipa Payload
+          ls -lh fagbook-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: fagbook-ipa
+          path: build/fagbook-unsigned.ipa
