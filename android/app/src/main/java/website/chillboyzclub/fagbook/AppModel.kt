@@ -66,6 +66,10 @@ class AppModel(context: Context) {
         private set
     var cards by mutableStateOf<List<Card>>(emptyList())
     var conversations by mutableStateOf<List<Conversation>>(emptyList())
+    private val inboxPinsKey = "localInboxPins.v1"
+    var inboxPins by mutableStateOf(prefs.getStringSet(inboxPinsKey, emptySet()).orEmpty().toSet())
+        private set
+    private var fetchedInboxAccounts by mutableStateOf<Map<Source, String>>(emptyMap())
     var gridWarnings by mutableStateOf<List<String>>(emptyList())
     var chatWarnings by mutableStateOf<List<String>>(emptyList())
     var loadingGrid by mutableStateOf(false)
@@ -177,6 +181,25 @@ class AppModel(context: Context) {
             else -> null
         }
         grindrEmail = if (grindr.signedIn) grindr.email else null
+    }
+
+    private fun regularInboxAccount(source: Source): String? = when (source) {
+        Source.sniffies -> sniffies.inboxAccountId.takeIf { !anonymousMode && sniffiesEmail != null }
+        Source.grindr -> grindr.profileId.takeIf { grindrEmail != null && grindr.signedIn && it.isNotEmpty() }
+    }
+
+    fun inboxPinKey(conversation: Conversation): String? {
+        val account = regularInboxAccount(conversation.source) ?: return null
+        if (fetchedInboxAccounts[conversation.source] != account || conversation.conversationId.isEmpty()) return null
+        return "${conversation.source.name}:${account.toByteArray(Charsets.UTF_8).size}:$account${conversation.conversationId}"
+    }
+
+    fun setInboxPinned(pinned: Boolean, conversation: Conversation, expectedKey: String) {
+        if (inboxPinKey(conversation) != expectedKey || conversations.none {
+                it.source == conversation.source && it.conversationId == conversation.conversationId
+            }) return
+        inboxPins = if (pinned) inboxPins + expectedKey else inboxPins - expectedKey
+        prefs.edit().putStringSet(inboxPinsKey, inboxPins).apply()
     }
 
     /** A call that came back 401 means that account's session is gone. */
@@ -656,22 +679,29 @@ class AppModel(context: Context) {
         try {
             val all = ArrayList<Conversation>()
             val warnings = ArrayList<String>()
-            if (activeSniffies.signedIn) {
+            val fetchedAccounts = mutableMapOf<Source, String>()
+            val inboxSniffies = activeSniffies
+            if (inboxSniffies.signedIn) {
+                val account = regularInboxAccount(Source.sniffies)
                 try {
-                    all += activeSniffies.conversations()
+                    all += inboxSniffies.conversations()
+                    if (account != null && regularInboxAccount(Source.sniffies) == account) fetchedAccounts[Source.sniffies] = account
                 } catch (e: Exception) {
                     warnings += "Sniffies: ${e.message}"
                     noteAuthFailure(e, Source.sniffies)
                 }
             }
             if (grindr.signedIn) {
+                val account = regularInboxAccount(Source.grindr)
                 try {
                     all += grindr.conversations()
+                    if (account != null && regularInboxAccount(Source.grindr) == account) fetchedAccounts[Source.grindr] = account
                 } catch (e: Exception) {
                     warnings += "Grindr: ${e.message}"
                     noteAuthFailure(e, Source.grindr)
                 }
             }
+            fetchedInboxAccounts = fetchedAccounts
             all.sortByDescending { it.lastAt ?: Long.MIN_VALUE }
             conversations = all
             chatWarnings = warnings

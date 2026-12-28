@@ -106,6 +106,23 @@
         }
       }
     },
+    "Chat options for %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Options de la conversation avec %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Действия для чата с %@"
+          }
+        }
+      }
+    },
     "Chats": {
       "extractionState": "manual",
       "localizations": {
@@ -242,6 +259,57 @@
         }
       }
     },
+    "Pin chat": {
+      "extractionState": "manual",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Épingler la conversation"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрепить чат"
+          }
+        }
+      }
+    },
+    "Pinned": {
+      "extractionState": "manual",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Épinglée"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закреплён"
+          }
+        }
+      }
+    },
+    "Pinned, online": {
+      "extractionState": "manual",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Épinglée, en ligne"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закреплён, в сети"
+          }
+        }
+      }
+    },
     "Refresh chats": {
       "extractionState": "manual",
       "localizations": {
@@ -259,19 +327,19 @@
         }
       }
     },
-    "Scroll to newest chat": {
+    "Scroll to top of chats": {
       "extractionState": "manual",
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aller à la discussion la plus récente"
+            "value": "Défiler en haut des conversations"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Перейти к последнему чату"
+            "value": "Прокрутить к началу списка чатов"
           }
         }
       }
@@ -289,6 +357,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Показать все чаты"
+          }
+        }
+      }
+    },
+    "Unpin chat": {
+      "extractionState": "manual",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Désépingler la conversation"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открепить чат"
           }
         }
       }

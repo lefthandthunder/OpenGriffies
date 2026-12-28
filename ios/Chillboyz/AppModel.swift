@@ -26,6 +26,10 @@ final class AppModel: ObservableObject {
 
     @Published private(set) var cards: [Card] = []
     @Published private(set) var conversations: [Conversation] = []
+    @Published private(set) var inboxPins: Set<String> = []
+    @Published private var regularInboxAccounts: [Source: String] = [:]
+    private var fetchedInboxAccounts: [Source: String] = [:]
+    private static let inboxPinsKey = "localInboxPins.v1"
     @Published private(set) var gridWarnings: [String] = []
     @Published private(set) var chatWarnings: [String] = []
     @Published private(set) var loadingGrid = false
@@ -85,6 +89,7 @@ final class AppModel: ObservableObject {
         }
         anonymousMode = defaults.bool(forKey: "anonymousMode")
         loadHarem()
+        inboxPins = Keychain.load(Set<String>.self, as: Self.inboxPinsKey) ?? []
         individualChats = Set(defaults.stringArray(forKey: "individualAIOn") ?? [])
         Task {
             if anonymousMode, await !sniffiesAnon.signedIn {
@@ -138,6 +143,24 @@ final class AppModel: ObservableObject {
             sniffiesEmail = await sniffies.signedIn ? await sniffies.email : nil
         }
         grindrEmail = await grindr.signedIn ? await grindr.email : nil
+        regularInboxAccounts[.sniffies] = anonymousMode ? nil : await sniffies.inboxAccountID
+        regularInboxAccounts[.grindr] = await grindr.inboxAccountID
+    }
+
+    func inboxPinKey(for conversation: Conversation) -> String? {
+        let source = conversation.source
+        guard !(source == .sniffies && anonymousMode),
+              let account = regularInboxAccounts[source], fetchedInboxAccounts[source] == account,
+              !conversation.conversationId.isEmpty else { return nil }
+        // Length prefix makes the account/conversation boundary unambiguous.
+        return "\(source.rawValue):\(account.utf8.count):\(account)\(conversation.conversationId)"
+    }
+
+    func setInboxPinned(_ pinned: Bool, conversation: Conversation, expectedKey: String) {
+        guard inboxPinKey(for: conversation) == expectedKey,
+              conversations.contains(where: { $0.source == conversation.source && $0.conversationId == conversation.conversationId }) else { return }
+        if pinned { inboxPins.insert(expectedKey) } else { inboxPins.remove(expectedKey) }
+        Keychain.save(inboxPins, as: Self.inboxPinsKey)
     }
 
     /// A call that came back 401 means that account's session is gone.
@@ -486,14 +509,23 @@ final class AppModel: ObservableObject {
         defer { loadingChats = false }
         var all: [Conversation] = []
         var warnings: [String] = []
-        if await activeSniffies.signedIn {
-            do { all += try await activeSniffies.conversations() }
-            catch { warnings.append("Sniffies: " + error.localizedDescription); await noteAuthFailure(error, .sniffies) }
+        var fetchedAccounts: [Source: String] = [:]
+        let inboxSniffies = activeSniffies
+        if await inboxSniffies.signedIn {
+            let account = inboxSniffies === sniffies ? await sniffies.inboxAccountID : nil
+            do {
+                all += try await inboxSniffies.conversations()
+                if let account, await sniffies.inboxAccountID == account { fetchedAccounts[.sniffies] = account }
+            } catch { warnings.append("Sniffies: " + error.localizedDescription); await noteAuthFailure(error, .sniffies) }
         }
         if await grindr.signedIn {
-            do { all += try await grindr.conversations() }
-            catch { warnings.append("Grindr: " + error.localizedDescription); await noteAuthFailure(error, .grindr) }
+            let account = await grindr.inboxAccountID
+            do {
+                all += try await grindr.conversations()
+                if let account, await grindr.inboxAccountID == account { fetchedAccounts[.grindr] = account }
+            } catch { warnings.append("Grindr: " + error.localizedDescription); await noteAuthFailure(error, .grindr) }
         }
+        fetchedInboxAccounts = fetchedAccounts
         all.sort { ($0.lastAt ?? .distantPast) > ($1.lastAt ?? .distantPast) }
         conversations = all
         chatWarnings = warnings

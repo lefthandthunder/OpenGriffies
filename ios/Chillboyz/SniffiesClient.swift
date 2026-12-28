@@ -48,6 +48,10 @@ actor SniffiesClient {
 
     var signedIn: Bool { session?.signedIn == true }
     var email: String? { session?.email }
+    var inboxAccountID: String? {
+        guard let session, session.signedIn, !session.userId.isEmpty else { return nil }
+        return session.userId
+    }
 
     /// Account location as (lat, lng).
     var homeCoords: (Double, Double)? {

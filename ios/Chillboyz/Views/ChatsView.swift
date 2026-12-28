@@ -7,7 +7,7 @@ struct ChatsView: View {
     @FocusState private var focusedAction: InboxAction?
 
     private enum InboxAction: Hashable {
-        case profile(String), chat(String)
+        case profile(String), chat(String), options(String)
     }
 
     private enum InboxFilter: CaseIterable {
@@ -35,7 +35,12 @@ struct ChatsView: View {
     }
 
     private var filteredConversations: [Conversation] {
-        model.conversations.filter(filter.includes)
+        let matching = model.conversations.filter(filter.includes)
+        return matching.filter(isPinned) + matching.filter { !isPinned($0) }
+    }
+
+    private func isPinned(_ conversation: Conversation) -> Bool {
+        model.inboxPinKey(for: conversation).map { model.inboxPins.contains($0) } ?? false
     }
 
     var body: some View {
@@ -69,7 +74,7 @@ struct ChatsView: View {
                             }
                             .accessibilityLabel("Open profile for \(target(for: convo).title)")
                             NavigationLink(value: Route.chat(target(for: convo))) {
-                                ConversationRow(convo: convo)
+                                ConversationRow(convo: convo, pinned: isPinned(convo))
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .contentShape(Rectangle())
                             }
@@ -81,6 +86,28 @@ struct ChatsView: View {
                                         .allowsHitTesting(false)
                                         .accessibilityHidden(true)
                                 }
+                            }
+                            if let key = model.inboxPinKey(for: convo) {
+                                let pinned = model.inboxPins.contains(key)
+                                Menu {
+                                    Button(pinned ? LocalizedStringKey("Unpin chat") : LocalizedStringKey("Pin chat"), systemImage: pinned ? "pin.slash" : "pin") {
+                                        model.setInboxPinned(!pinned, conversation: convo, expectedKey: key)
+                                    }
+                                } label: {
+                                    Image(systemName: "ellipsis.circle")
+                                        .frame(width: 44, height: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.borderless)
+                                .focused($focusedAction, equals: .options(convo.inboxID))
+                                .overlay {
+                                    if focusedAction == .options(convo.inboxID) {
+                                        Circle().strokeBorder(Color.cbBlue, lineWidth: 2)
+                                            .allowsHitTesting(false)
+                                            .accessibilityHidden(true)
+                                    }
+                                }
+                                .accessibilityLabel("Chat options for \(target(for: convo).title)")
                             }
                         }
                         .id(convo.inboxID)
@@ -113,7 +140,7 @@ struct ChatsView: View {
                 .toolbar {
                     ToolbarItemGroup(placement: .primaryAction) {
                         if filteredConversations.count > 12, let first = filteredConversations.first {
-                            Button("Scroll to newest chat", systemImage: "arrow.up.to.line") {
+                            Button("Scroll to top of chats", systemImage: "arrow.up.to.line") {
                                 proxy.scrollTo(first.inboxID, anchor: .top)
                             }
                             .keyboardShortcut(.upArrow, modifiers: [.command, .shift])
@@ -172,11 +199,27 @@ private extension Conversation {
 
 struct ConversationRow: View {
     let convo: Conversation
+    let pinned: Bool
+
+    private var chatState: Text {
+        switch (pinned, convo.online) {
+        case (true, true): Text("Pinned, online")
+        case (true, false): Text("Pinned")
+        case (false, true): Text("Online")
+        case (false, false): Text(verbatim: "")
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 SourceTag(source: convo.source)
+                if pinned {
+                    Image(systemName: "pin.fill")
+                        .font(.caption)
+                        .foregroundStyle(Color.cbBlue)
+                        .accessibilityHidden(true)
+                }
                 Text(title).font(.headline).lineLimit(1).onlineGlow(convo.online)
                 Spacer()
                 if let at = convo.lastAt {
@@ -205,7 +248,7 @@ struct ConversationRow: View {
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(convo.online ? Text("Online") : Text(verbatim: ""))
+        .accessibilityValue(chatState)
     }
 
     private var title: String {

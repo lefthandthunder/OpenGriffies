@@ -139,6 +139,7 @@ class SniffiesClient(session: SniffiesSession?, private val persist: (SniffiesSe
 
     val signedIn: Boolean get() = session?.signedIn == true
     val email: String? get() = session?.email
+    val inboxAccountId: String? get() = session?.takeIf { it.signedIn }?.userId?.takeIf { it.isNotEmpty() }
     val country: String get() = session?.country ?: "US"
     val homeCoords: LatLng? get() = session?.homeCoords
 
