@@ -69,6 +69,8 @@ class AppModel(context: Context) {
     private val inboxPinsKey = "localInboxPins.v1"
     var inboxPins by mutableStateOf(prefs.getStringSet(inboxPinsKey, emptySet()).orEmpty().toSet())
         private set
+    // Main-dispatcher generation; switching away and back still invalidates an old pass.
+    private var sniffiesInboxGeneration = 0L
     private var fetchedInboxAccounts by mutableStateOf<Map<Source, String>>(emptyMap())
     var gridWarnings by mutableStateOf<List<String>>(emptyList())
     var chatWarnings by mutableStateOf<List<String>>(emptyList())
@@ -224,6 +226,7 @@ class AppModel(context: Context) {
             }
             return
         }
+        invalidateSniffiesInbox()
         sniffies.logout()
         syncAccounts()
     }
@@ -335,6 +338,7 @@ class AppModel(context: Context) {
             Source.sniffies -> sniffies.login(email, password)
             Source.grindr -> grindr.login(email, password)
         }
+        if (source == Source.sniffies && !anonymousMode) invalidateSniffiesInbox()
         syncAccounts()
         if (source == Source.grindr && locationMode != LocationMode.home) {
             livePoint?.let { point ->
@@ -360,6 +364,7 @@ class AppModel(context: Context) {
     /** Finish a Sniffies sign-in with cookies from the in-app browser. */
     suspend fun signInSniffiesWithCookies(cookies: Map<String, String>, email: String) {
         sniffies.loginWithCookies(cookies, email)
+        if (!anonymousMode) invalidateSniffiesInbox()
         syncAccounts()
         refreshAll()
     }
@@ -394,8 +399,8 @@ class AppModel(context: Context) {
         val wasOn = anonymousMode
         anonymousMode = false
         prefs.edit().putBoolean("anonymousMode", false).apply()
-        sniffiesAnon.endSession()
         clearSniffiesData()
+        sniffiesAnon.endSession()
         syncAccounts()
         if (wasOn && sniffies.signedIn) refreshAll()
     }
@@ -409,9 +414,16 @@ class AppModel(context: Context) {
         sniffiesAnon.endSession()
     }
 
-    private fun clearSniffiesData() {
-        cards = cards.filter { it.source != Source.sniffies }
+    private fun invalidateSniffiesInbox() {
+        sniffiesInboxGeneration++
+        fetchedInboxAccounts = fetchedInboxAccounts - Source.sniffies
         conversations = conversations.filter { it.source != Source.sniffies }
+        chatWarnings = chatWarnings.filterNot { it.startsWith("Sniffies: ") }
+    }
+
+    private fun clearSniffiesData() {
+        invalidateSniffiesInbox()
+        cards = cards.filter { it.source != Source.sniffies }
         gridWarnings = emptyList()
         chatWarnings = emptyList()
         places = emptyList()
@@ -481,7 +493,10 @@ class AppModel(context: Context) {
             return
         }
         when (source) {
-            Source.sniffies -> sniffies.logout()
+            Source.sniffies -> {
+                invalidateSniffiesInbox()
+                sniffies.logout()
+            }
             Source.grindr -> grindr.logout()
         }
         syncAccounts()
@@ -677,41 +692,53 @@ class AppModel(context: Context) {
         if (!signedInAnywhere || loadingChats) return
         loadingChats = true
         try {
-            val all = ArrayList<Conversation>()
-            val warnings = ArrayList<String>()
-            val fetchedAccounts = mutableMapOf<Source, String>()
-            val inboxSniffies = activeSniffies
-            if (inboxSniffies.signedIn) {
-                val account = regularInboxAccount(Source.sniffies)
-                try {
-                    all += inboxSniffies.conversations()
-                    if (account != null && regularInboxAccount(Source.sniffies) == account) fetchedAccounts[Source.sniffies] = account
-                } catch (e: Exception) {
-                    warnings += "Sniffies: ${e.message}"
-                    noteAuthFailure(e, Source.sniffies)
-                }
-            }
-            if (grindr.signedIn) {
-                val account = regularInboxAccount(Source.grindr)
-                try {
-                    all += grindr.conversations()
-                    if (account != null && regularInboxAccount(Source.grindr) == account) fetchedAccounts[Source.grindr] = account
-                } catch (e: Exception) {
-                    warnings += "Grindr: ${e.message}"
-                    noteAuthFailure(e, Source.grindr)
-                }
-            }
-            fetchedInboxAccounts = fetchedAccounts
-            all.sortByDescending { it.lastAt ?: Long.MIN_VALUE }
-            conversations = all
-            chatWarnings = warnings
-            regrindViews()
-            notifyNewMessages(all)
-            checkAway(all)
-            WidgetSync.handle(appContext, this, all)
+            // If a mode switch hit the busy guard, refresh the new session now.
+            do {
+                val generation = sniffiesInboxGeneration
+                loadChats(generation)
+            } while (generation != sniffiesInboxGeneration && signedInAnywhere)
         } finally {
             loadingChats = false
         }
+    }
+
+    private suspend fun loadChats(generation: Long) {
+        val all = ArrayList<Conversation>()
+        val warnings = ArrayList<String>()
+        val fetchedAccounts = mutableMapOf<Source, String>()
+        val inboxSniffies = activeSniffies
+        if (inboxSniffies.signedIn) {
+            val account = regularInboxAccount(Source.sniffies)
+            try {
+                all += inboxSniffies.conversations()
+                if (account != null && regularInboxAccount(Source.sniffies) == account) fetchedAccounts[Source.sniffies] = account
+            } catch (e: Exception) {
+                if (generation != sniffiesInboxGeneration) return
+                warnings += "Sniffies: ${e.message}"
+                noteAuthFailure(e, Source.sniffies)
+            }
+        }
+        if (generation != sniffiesInboxGeneration) return
+        if (grindr.signedIn) {
+            val account = regularInboxAccount(Source.grindr)
+            try {
+                all += grindr.conversations()
+                if (account != null && regularInboxAccount(Source.grindr) == account) fetchedAccounts[Source.grindr] = account
+            } catch (e: Exception) {
+                warnings += "Grindr: ${e.message}"
+                noteAuthFailure(e, Source.grindr)
+            }
+        }
+        if (generation != sniffiesInboxGeneration) return
+        fetchedInboxAccounts = fetchedAccounts
+        all.sortByDescending { it.lastAt ?: Long.MIN_VALUE }
+        conversations = all
+        chatWarnings = warnings
+        regrindViews()
+        notifyNewMessages(all, generation)
+        checkAway(all, generation)
+        if (generation != sniffiesInboxGeneration) return
+        WidgetSync.handle(appContext, this, all)
     }
 
     // MARK: Places and community
@@ -991,7 +1018,7 @@ class AppModel(context: Context) {
         "${convo.lastAt ?: 0}|${convo.preview}|${convo.unread}|${convo.mine}"
 
     /** Check the inbox for new incoming messages and let the AI answer them. */
-    private suspend fun checkAway(list: List<Conversation>) {
+    private suspend fun checkAway(list: List<Conversation>, generation: Long) {
         val globalOn = awaySettings() != null
         val individualOn = individualAIOn
         if (!globalOn && !individualOn) return
@@ -999,6 +1026,7 @@ class AppModel(context: Context) {
         val stamps = loadMap("awayStamps")
         var changed = false
         for (convo in list) {
+            if (generation != sniffiesInboxGeneration) return
             val convoId = convo.conversationId
             val individual = individualOn && isIndividualAI(convoId)
             if (!individual && !globalOn) continue
@@ -1010,13 +1038,14 @@ class AppModel(context: Context) {
             val target = chatTargetFor(convo)
             try {
                 val thread = thread(target)
-                awayReply(convoId, target, thread.messages)
+                if (generation != sniffiesInboxGeneration) return
+                awayReply(convoId, target, thread.messages, generation)
             } catch (e: Exception) {
                 stamps.remove(convoId)
                 changed = true
             }
         }
-        if (changed) saveMap("awayStamps", stamps)
+        if (changed && generation == sniffiesInboxGeneration) saveMap("awayStamps", stamps)
     }
 
     /** Called by an open chat too, so a reply goes out without waiting for the inbox poll. */
@@ -1027,7 +1056,7 @@ class AppModel(context: Context) {
         awayReply(convoId, target, messages)
     }
 
-    private suspend fun awayReply(conversationId: String, target: ChatTarget, messages: List<Message>) {
+    private suspend fun awayReply(conversationId: String, target: ChatTarget, messages: List<Message>, inboxGeneration: Long? = null) {
         val individual = individualAIOn && isIndividualAI(conversationId)
         val settings: AwaySettings?
         val start: Long?
@@ -1051,7 +1080,9 @@ class AppModel(context: Context) {
         awayInFlight.add(conversationId)
         try {
             val reply = AwayAI.reply(turns, settings)
+            if (inboxGeneration != null && inboxGeneration != sniffiesInboxGeneration) return
             send(target, reply)
+            if (inboxGeneration != null && inboxGeneration != sniffiesInboxGeneration) return
             val updated = loadMap("awayHandled")
             updated[conversationId] = lastIncoming.id
             saveMap("awayHandled", updated)
@@ -1061,6 +1092,7 @@ class AppModel(context: Context) {
                 } else it
             }
         } catch (e: Exception) {
+            if (inboxGeneration != null && inboxGeneration != sniffiesInboxGeneration) return
             notice = "Away reply failed: ${e.message}"
         } finally {
             awayInFlight.remove(conversationId)
@@ -1092,7 +1124,7 @@ class AppModel(context: Context) {
 
     // MARK: Bark alerts
 
-    private fun notifyNewMessages(list: List<Conversation>) {
+    private fun notifyNewMessages(list: List<Conversation>, generation: Long) {
         val seen = loadMap("barkSeen")
         val seeded = prefs.getBoolean("barkSeeded", false)
         var changed = false
@@ -1117,7 +1149,9 @@ class AppModel(context: Context) {
             } else convo.name
             val preview = convo.preview.trim()
             val body = if (barkShowPreview && preview.isNotEmpty()) preview else "New message"
-            scope.launch { sendBark(key, barkServer, title, body) }
+            scope.launch {
+                if (generation == sniffiesInboxGeneration) sendBark(key, barkServer, title, body)
+            }
         }
     }
 

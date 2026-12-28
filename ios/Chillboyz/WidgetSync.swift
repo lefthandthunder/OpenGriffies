@@ -52,10 +52,13 @@ final class WidgetSync {
     // MARK: Chat refresh hook
 
     /// Called after each inbox refresh in the app.
-    func handle(conversations: [Conversation], model: AppModel) async {
+    func handle(conversations: [Conversation], model: AppModel, generation: UInt64) async {
+        guard generation == model.sniffiesInboxGeneration else { return }
         self.model = model
         await syncSnapshot(model: model)
-        await updateStats(conversations: conversations, model: model)
+        guard generation == model.sniffiesInboxGeneration else { return }
+        await updateStats(conversations: conversations, model: model, generation: generation)
+        guard generation == model.sniffiesInboxGeneration else { return }
         await syncSnapshot(model: model)
         await generateAIStats(model: model)
         await syncSnapshot(model: model)
@@ -78,6 +81,7 @@ final class WidgetSync {
         locationUpdatedAt: Date? = nil,
         requestId: String? = nil
     ) async {
+        let generation = model.sniffiesInboxGeneration
         let old = WidgetStore.loadSnapshot()
         let cache = WidgetStore.loadStats()
         var snap = WidgetSnapshot()
@@ -86,6 +90,7 @@ final class WidgetSync {
 
         let chats = Array(model.conversations.prefix(10))
         await downloadAvatars(for: chats)
+        guard generation == model.sniffiesInboxGeneration else { return }
 
         snap.conversations = chats.map { convo in
             let photo = convo.photo.first?.absoluteString
@@ -147,7 +152,7 @@ final class WidgetSync {
 
     // MARK: Incremental stats
 
-    private func updateStats(conversations: [Conversation], model: AppModel) async {
+    private func updateStats(conversations: [Conversation], model: AppModel, generation: UInt64) async {
         guard !statsBusy else { return }
         statsBusy = true
         defer { statsBusy = false }
@@ -157,6 +162,7 @@ final class WidgetSync {
         var seen = Set<String>()
 
         for convo in conversations {
+            guard generation == model.sniffiesInboxGeneration else { return }
             let key = "\(convo.source.rawValue):\(convo.userId)"
             seen.insert(key)
             let stamp = "\(convo.lastAt?.timeIntervalSince1970 ?? 0)|\(convo.preview)|\(convo.unread)|\(convo.mine)"
@@ -188,6 +194,7 @@ final class WidgetSync {
                 }
             }
 
+            guard generation == model.sniffiesInboxGeneration else { return }
             // Fetch this person's profile one time for height, retry once a day at most.
             let retryOK = person.profileCheckedAt.map { Date().timeIntervalSince($0) > 24 * 60 * 60 } ?? true
             if person.heightCm == nil, retryOK {
@@ -213,6 +220,7 @@ final class WidgetSync {
             cache.messagers[key] = person
         }
 
+        guard generation == model.sniffiesInboxGeneration else { return }
         let stale = cache.messagers.keys.filter { !seen.contains($0) }
         for key in stale {
             cache.messagers.removeValue(forKey: key)

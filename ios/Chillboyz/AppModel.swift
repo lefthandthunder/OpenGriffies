@@ -28,6 +28,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var conversations: [Conversation] = []
     @Published private(set) var inboxPins: Set<String> = []
     @Published private var regularInboxAccounts: [Source: String] = [:]
+    // Main-actor generation; switching away and back still invalidates an old pass.
+    private(set) var sniffiesInboxGeneration: UInt64 = 0
     private var fetchedInboxAccounts: [Source: String] = [:]
     private static let inboxPinsKey = "localInboxPins.v1"
     @Published private(set) var gridWarnings: [String] = []
@@ -175,8 +177,8 @@ final class AppModel: ObservableObject {
             // The burner ended. Drop it and bring the main Sniffies account back.
             anonymousMode = false
             defaults.set(false, forKey: "anonymousMode")
-            await sniffiesAnon.logout()
             clearSniffiesData()
+            await sniffiesAnon.logout()
             await syncAccounts()
             notice = "The anonymous session ended. Your main account is back."
             if await sniffies.signedIn {
@@ -185,6 +187,8 @@ final class AppModel: ObservableObject {
             }
             return
         }
+        invalidateSniffiesInbox()
+        sniffiesEmail = nil
         await sniffies.logout()
         await syncAccounts()
     }
@@ -215,6 +219,7 @@ final class AppModel: ObservableObject {
     }
 
     private func finishSignIn(_ source: Source) async {
+        if source == .sniffies, !anonymousMode { invalidateSniffiesInbox() }
         await syncAccounts()
         if source == .grindr, locationMode != .home, let point = livePoint {
             _ = try? await moveGrindr(lat: point.lat, lng: point.lng)
@@ -228,7 +233,10 @@ final class AppModel: ObservableObject {
             return
         }
         switch source {
-        case .sniffies: await sniffies.logout()
+        case .sniffies:
+            invalidateSniffiesInbox()
+            sniffiesEmail = nil
+            await sniffies.logout()
         case .grindr: await grindr.logout()
         }
         await syncAccounts()
@@ -272,8 +280,8 @@ final class AppModel: ObservableObject {
         let wasOn = anonymousMode
         anonymousMode = false
         defaults.set(false, forKey: "anonymousMode")
-        await sniffiesAnon.endSession()
         clearSniffiesData()
+        await sniffiesAnon.endSession()
         await syncAccounts()
         if wasOn, await sniffies.signedIn { await refreshAll() }
     }
@@ -288,9 +296,16 @@ final class AppModel: ObservableObject {
         hasAnonymousBurner = await sniffiesAnon.signedIn
     }
 
-    private func clearSniffiesData() {
-        cards.removeAll { $0.source == .sniffies }
+    private func invalidateSniffiesInbox() {
+        sniffiesInboxGeneration &+= 1
+        fetchedInboxAccounts[.sniffies] = nil
         conversations.removeAll { $0.source == .sniffies }
+        chatWarnings.removeAll { $0.hasPrefix("Sniffies: ") }
+    }
+
+    private func clearSniffiesData() {
+        invalidateSniffiesInbox()
+        cards.removeAll { $0.source == .sniffies }
         gridWarnings = []
         chatWarnings = []
         places = []
@@ -507,17 +522,33 @@ final class AppModel: ObservableObject {
         guard signedInAnywhere, !loadingChats else { return }
         loadingChats = true
         defer { loadingChats = false }
+        // A switch-triggered refresh may find this pass busy. Retry against the
+        // new session after the old pass exits instead of waiting for the poll.
+        var generation: UInt64
+        repeat {
+            generation = sniffiesInboxGeneration
+            await loadChats(generation: generation)
+        } while generation != sniffiesInboxGeneration && signedInAnywhere && !Task.isCancelled
+    }
+
+    private func loadChats(generation: UInt64) async {
         var all: [Conversation] = []
         var warnings: [String] = []
         var fetchedAccounts: [Source: String] = [:]
         let inboxSniffies = activeSniffies
-        if await inboxSniffies.signedIn {
+        if sniffiesEmail != nil, await inboxSniffies.signedIn {
             let account = inboxSniffies === sniffies ? await sniffies.inboxAccountID : nil
+            guard generation == sniffiesInboxGeneration else { return }
             do {
                 all += try await inboxSniffies.conversations()
                 if let account, await sniffies.inboxAccountID == account { fetchedAccounts[.sniffies] = account }
-            } catch { warnings.append("Sniffies: " + error.localizedDescription); await noteAuthFailure(error, .sniffies) }
+            } catch {
+                guard generation == sniffiesInboxGeneration else { return }
+                warnings.append("Sniffies: " + error.localizedDescription)
+                await noteAuthFailure(error, .sniffies)
+            }
         }
+        guard generation == sniffiesInboxGeneration else { return }
         if await grindr.signedIn {
             let account = await grindr.inboxAccountID
             do {
@@ -525,14 +556,17 @@ final class AppModel: ObservableObject {
                 if let account, await grindr.inboxAccountID == account { fetchedAccounts[.grindr] = account }
             } catch { warnings.append("Grindr: " + error.localizedDescription); await noteAuthFailure(error, .grindr) }
         }
+        guard generation == sniffiesInboxGeneration else { return }
         fetchedInboxAccounts = fetchedAccounts
         all.sort { ($0.lastAt ?? .distantPast) > ($1.lastAt ?? .distantPast) }
         conversations = all
         chatWarnings = warnings
         regrindViews()
-        await notifyNewMessages(all)
-        await checkAway(all)
-        Task { await WidgetSync.shared.handle(conversations: all, model: self) }
+        await notifyNewMessages(all, generation: generation)
+        guard generation == sniffiesInboxGeneration else { return }
+        await checkAway(all, generation: generation)
+        guard generation == sniffiesInboxGeneration else { return }
+        Task { await WidgetSync.shared.handle(conversations: all, model: self, generation: generation) }
     }
 
     /// Load Grindr's Recent Views list. Grindr decides what each plan can see.
@@ -813,7 +847,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Check the inbox for new incoming messages and let the AI answer them.
-    private func checkAway(_ list: [Conversation]) async {
+    private func checkAway(_ list: [Conversation], generation: UInt64) async {
         let d = UserDefaults.standard
         let globalOn = awaySettings() != nil
         let individualOn = individualAIOn
@@ -822,6 +856,7 @@ final class AppModel: ObservableObject {
         var stamps = d.dictionary(forKey: "awayStamps") as? [String: String] ?? [:]
         var changed = false
         for convo in list {
+            guard generation == sniffiesInboxGeneration else { return }
             let convoId = convo.conversationId
             let individual = individualOn && isIndividualAI(convoId)
             guard individual || globalOn else { continue }
@@ -833,14 +868,15 @@ final class AppModel: ObservableObject {
             let target = chatTarget(for: convo)
             do {
                 let thread = try await self.thread(target)
-                await awayReply(conversationId: convoId, target: target, messages: thread.messages)
+                guard generation == sniffiesInboxGeneration else { return }
+                await awayReply(conversationId: convoId, target: target, messages: thread.messages, inboxGeneration: generation)
             } catch {
                 // Try this chat again on the next inbox poll.
                 stamps.removeValue(forKey: convoId)
                 changed = true
             }
         }
-        if changed { d.set(stamps, forKey: "awayStamps") }
+        if changed, generation == sniffiesInboxGeneration { d.set(stamps, forKey: "awayStamps") }
     }
 
     /// Called by an open chat too, so a reply goes out without waiting for
@@ -852,7 +888,7 @@ final class AppModel: ObservableObject {
         await awayReply(conversationId: convoId, target: target, messages: messages)
     }
 
-    private func awayReply(conversationId: String, target: ChatTarget, messages: [Message]) async {
+    private func awayReply(conversationId: String, target: ChatTarget, messages: [Message], inboxGeneration: UInt64? = nil) async {
         let d = UserDefaults.standard
         let individual = individualAIOn && isIndividualAI(conversationId)
         let settings: AwaySettings?
@@ -878,7 +914,9 @@ final class AppModel: ObservableObject {
         defer { awayInFlight.remove(conversationId) }
         do {
             let reply = try await AwayAI.reply(to: turns, settings: settings)
+            guard inboxGeneration == nil || inboxGeneration == sniffiesInboxGeneration else { return }
             _ = try await send(reply, to: target)
+            guard inboxGeneration == nil || inboxGeneration == sniffiesInboxGeneration else { return }
             var updated = handled
             updated[conversationId] = lastIncoming.id
             d.set(updated, forKey: "awayHandled")
@@ -889,6 +927,7 @@ final class AppModel: ObservableObject {
                 conversations[index].unread = 0
             }
         } catch {
+            guard inboxGeneration == nil || inboxGeneration == sniffiesInboxGeneration else { return }
             notice = "Away reply failed: \(error.localizedDescription)"
         }
     }
@@ -907,7 +946,7 @@ final class AppModel: ObservableObject {
 
     /// Send a Bark push alert for each new incoming message. The first inbox
     /// load is a quiet seed, so old chats do not notify.
-    private func notifyNewMessages(_ list: [Conversation]) async {
+    private func notifyNewMessages(_ list: [Conversation], generation: UInt64) async {
         let defaults = UserDefaults.standard
         let seen = defaults.dictionary(forKey: "barkSeen") as? [String: String] ?? [:]
         let seeded = defaults.bool(forKey: "barkSeeded")
@@ -930,6 +969,7 @@ final class AppModel: ObservableObject {
         let showPreview = defaults.object(forKey: "barkShowPreview") as? Bool ?? true
         guard enabled, !key.isEmpty else { return }
         for convo in fresh {
+            guard generation == sniffiesInboxGeneration else { return }
             let title = convo.name.isEmpty
                 ? (convo.age.map { "\($0) · \(convo.source.label)" } ?? convo.source.label)
                 : convo.name
