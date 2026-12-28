@@ -36,7 +36,7 @@ The project lists these features as available without a membership:
 | iPhone | [app.ipa](releases/app.ipa) | 0.4.0 | iOS 17.0 |
 | Android | [app.apk](releases/app.apk) | 0.4.0 | Android 8.0 |
 
-- **iPhone:** The app is not on the App Store. The IPA is unsigned, so you'll need a computer and an Apple ID to sign and sideload it. See the [iPhone install guide](docs/install-ios.md) and [platform details](docs/ios.md).
+- **iPhone:** The app is not on the App Store. iPhone install is hard and finicky. As far as I know, you need LocalDevVPN, and your Apple ID must have downloaded the app from the App Store before. See the [iPhone install guide](docs/install-ios.md) and [platform details](docs/ios.md).
 - **Android:** The app is not on Google Play. Download and install the APK directly. See the [Android install guide](docs/install-android.md) and [platform details](docs/android.md).
 
 ## Privacy and account risks

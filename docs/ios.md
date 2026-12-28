@@ -9,9 +9,11 @@ fagbook for iPhone brings Sniffies and Grindr into one app. The current build is
 
 ## Install
 
-The app is not on the App Store. The IPA is unsigned, so sign it with an Apple
-ID using Sideloadly or AltStore. See [Install on iPhone](install-ios.md) for the
-full steps.
+The app is not on the App Store. iPhone install is hard and finicky. As far as
+I know, you need LocalDevVPN, and your Apple ID must have downloaded the app
+from the App Store before. A recent fix may exist, but it is not confirmed.
+See [Install on iPhone](install-ios.md) for the full steps. I used ILoader and
+its **Import IPA** option.
 
 To build it yourself, open `ios/Chillboyz.xcodeproj` in Xcode and run the
 `Chillboyz` scheme.
