@@ -2,9 +2,13 @@ import SwiftUI
 
 struct ChatsView: View {
     @EnvironmentObject private var model: AppModel
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @StateObject private var router = Router()
     @State private var filter: InboxFilter = .all
+    @FocusState private var focusedAction: InboxAction?
+
+    private enum InboxAction: Hashable {
+        case profile(String), chat(String)
+    }
 
     private enum InboxFilter: CaseIterable {
         case all, unread, online
@@ -55,11 +59,29 @@ struct ChatsView: View {
                                     .overlay(Circle().stroke(Color.of(convo.source), lineWidth: 2))
                             }
                             .buttonStyle(.borderless)
+                            .focused($focusedAction, equals: .profile(convo.inboxID))
+                            .overlay {
+                                if focusedAction == .profile(convo.inboxID) {
+                                    Circle().strokeBorder(Color.cbBlue, lineWidth: 3)
+                                        .allowsHitTesting(false)
+                                        .accessibilityHidden(true)
+                                }
+                            }
                             .accessibilityLabel("Open profile for \(target(for: convo).title)")
                             NavigationLink(value: Route.chat(target(for: convo))) {
                                 ConversationRow(convo: convo)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .focused($focusedAction, equals: .chat(convo.inboxID))
+                            .overlay {
+                                if focusedAction == .chat(convo.inboxID) {
+                                    RoundedRectangle(cornerRadius: 8).strokeBorder(Color.cbBlue, lineWidth: 2)
+                                        .allowsHitTesting(false)
+                                        .accessibilityHidden(true)
+                                }
+                            }
                         }
                         .id(convo.inboxID)
                         .listRowBackground(Color.cbBackground)
@@ -68,6 +90,7 @@ struct ChatsView: View {
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
                 .background(Color.cbBackground)
+                .focusSection()
                 .overlay {
                     if model.conversations.isEmpty {
                         if model.loadingChats {
@@ -95,12 +118,11 @@ struct ChatsView: View {
                             }
                             .keyboardShortcut(.upArrow, modifiers: [.command, .shift])
                         }
-                        if voiceOverEnabled {
-                            Button("Refresh chats", systemImage: "arrow.clockwise") {
-                                Task { await model.refreshChats() }
-                            }
-                            .disabled(model.loadingChats)
+                        Button("Refresh chats", systemImage: "arrow.clockwise") {
+                            Task { await model.refreshChats() }
                         }
+                        .keyboardShortcut("r", modifiers: .command)
+                        .disabled(model.loadingChats)
                         Menu {
                             Picker("Chat filter", selection: $filter) {
                                 ForEach(InboxFilter.allCases, id: \.self) { filter in

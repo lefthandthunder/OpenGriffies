@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -84,6 +85,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -904,10 +906,13 @@ fun ChatsScreen(model: AppModel, onOpen: (Conversation) -> Unit, onOpenProfile: 
     val scrollToNewest: () -> Unit = { scrollScope.launch { listState.scrollToItem(0) } }
     Column(
         Modifier.fillMaxSize().background(CB.background).onPreviewKeyEvent { event ->
-            if (list.isNotEmpty() && !showFilters && event.key == Key.DirectionUp &&
-                event.isCtrlPressed && event.isShiftPressed && !event.isAltPressed && !event.isMetaPressed
-            ) {
+            if (showFilters || !event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) {
+                false
+            } else if (event.key == Key.DirectionUp && event.isShiftPressed && list.isNotEmpty()) {
                 if (event.type == KeyEventType.KeyDown) scrollToNewest()
+                true
+            } else if (event.key == Key.R && !event.isShiftPressed) {
+                if (event.type == KeyEventType.KeyDown && !model.loadingChats) model.refreshChats()
                 true
             } else false
         },
@@ -967,7 +972,7 @@ fun ChatsScreen(model: AppModel, onOpen: (Conversation) -> Unit, onOpenProfile: 
                 }
             }
             else -> {
-                LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                LazyColumn(Modifier.fillMaxSize().focusGroup(), state = listState) {
                     items(list, key = { "${it.source}:${it.conversationId}" }) { convo ->
                         ConversationRow(convo, onClick = { onOpen(convo) }, onOpenProfile = { onOpenProfile(model.cardFor(convo)) })
                     }
@@ -988,33 +993,39 @@ private enum class InboxFilter(val label: Int) {
 }
 
 @Composable
-fun ConversationRow(convo: Conversation, onClick: () -> Unit, onOpenProfile: (() -> Unit)? = null) {
-    var focused by remember { mutableStateOf(false) }
+private fun ConversationRow(convo: Conversation, onClick: () -> Unit, onOpenProfile: () -> Unit) {
+    var chatFocused by remember { mutableStateOf(false) }
+    var profileFocused by remember { mutableStateOf(false) }
     val onlineLabel = stringResource(R.string.inbox_online)
-    val focusOutline = if (focused) Modifier.border(2.dp, CB.blue, RoundedCornerShape(8.dp)) else Modifier
+    val displayName = convo.name.ifEmpty { convo.age?.toString() ?: convo.source.label }
+    val profileLabel = stringResource(R.string.inbox_open_profile, displayName)
+    val title = if (convo.name.isNotEmpty() && convo.age != null) "${convo.name}, ${convo.age}" else displayName
+    // Sibling click targets give keyboards and screen readers distinct profile and chat actions.
     Row(
-        Modifier
-            .fillMaxWidth()
-            .then(focusOutline)
-            .onFocusChanged { focused = it.hasFocus }
-            .clickable { onClick() }
-            .semantics { if (convo.online) stateDescription = onlineLabel }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.clickable(enabled = onOpenProfile != null) { onOpenProfile?.invoke() }) {
+        Box(
+            Modifier
+                .then(if (profileFocused) Modifier.border(2.dp, CB.blue, RoundedCornerShape(8.dp)) else Modifier)
+                .onFocusChanged { profileFocused = it.isFocused }
+                .clickable(role = Role.Button, onClick = onOpenProfile)
+                .semantics { contentDescription = profileLabel }
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        ) {
             Avatar(convo.photo, convo.source, convo.online)
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(
+            Modifier.weight(1f)
+                .then(if (chatFocused) Modifier.border(2.dp, CB.blue, RoundedCornerShape(8.dp)) else Modifier)
+                .onFocusChanged { chatFocused = it.isFocused }
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics { if (convo.online) stateDescription = onlineLabel }
+                .padding(start = 4.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SourceTag(convo.source)
-                val title = when {
-                    convo.name.isNotEmpty() && convo.age != null -> "${convo.name}, ${convo.age}"
-                    convo.name.isNotEmpty() -> convo.name
-                    convo.age != null -> convo.age.toString()
-                    else -> convo.source.label
-                }
                 Text(
                     title,
                     style = LocalTextStyle.current.copy(color = CB.text, fontWeight = FontWeight.SemiBold).onlineGlow(convo.online),

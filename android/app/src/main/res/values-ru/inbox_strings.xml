@@ -12,6 +12,7 @@
     <string name="inbox_empty_online">Нет собеседников в сети</string>
     <string name="inbox_show_all">Показать все чаты</string>
     <string name="inbox_own_preview">Вы: %1$s</string>
+    <string name="inbox_open_profile">Открыть профиль: %1$s</string>
     <plurals name="inbox_unread_count">
         <item quantity="one">%d непрочитанное сообщение</item>
         <item quantity="few">%d непрочитанных сообщения</item>

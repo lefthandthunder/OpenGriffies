@@ -12,6 +12,7 @@
     <string name="inbox_empty_online">Aucun contact en ligne</string>
     <string name="inbox_show_all">Afficher toutes les discussions</string>
     <string name="inbox_own_preview">Vous : %1$s</string>
+    <string name="inbox_open_profile">Ouvrir le profil de %1$s</string>
     <plurals name="inbox_unread_count">
         <item quantity="one">%d message non lu</item>
         <item quantity="other">%d messages non lus</item>
