@@ -69,6 +69,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -892,13 +901,23 @@ fun ChatsScreen(model: AppModel, onOpen: (Conversation) -> Unit, onOpenProfile: 
     val listState = rememberLazyListState()
     val scrollScope = rememberCoroutineScope()
     val filterLabel = stringResource(filter.label)
-    Column(Modifier.fillMaxSize().background(CB.background)) {
+    val scrollToNewest: () -> Unit = { scrollScope.launch { listState.scrollToItem(0) } }
+    Column(
+        Modifier.fillMaxSize().background(CB.background).onPreviewKeyEvent { event ->
+            if (list.isNotEmpty() && !showFilters && event.key == Key.DirectionUp &&
+                event.isCtrlPressed && event.isShiftPressed && !event.isAltPressed && !event.isMetaPressed
+            ) {
+                if (event.type == KeyEventType.KeyDown) scrollToNewest()
+                true
+            } else false
+        },
+    ) {
         TopAppBar(
             title = { Text(stringResource(R.string.inbox_title), fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }) },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = CB.background, titleContentColor = CB.text),
             actions = {
                 if (list.size > 12) {
-                    IconButton(onClick = { scrollScope.launch { listState.scrollToItem(0) } }) {
+                    IconButton(onClick = scrollToNewest) {
                         Icon(painterResource(R.drawable.ic_scroll_newest), contentDescription = stringResource(R.string.inbox_scroll_newest), tint = CB.blue)
                     }
                 }

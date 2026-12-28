@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="launcher_icon_title">Icône de l’écran d’accueil</string>
+    <string name="launcher_icon_description">Utilisez une icône neutre. Le nom de l’application et les notifications ne changent pas. Vous devrez peut-être ajouter à nouveau l’icône à l’écran d’accueil.</string>
+    <string name="launcher_icon_neutral">Utiliser l’icône neutre</string>
+    <string name="launcher_icon_restore">Rétablir l’icône d’origine</string>
+    <string name="launcher_icon_error">Impossible de changer l’icône. Réessayez depuis l’application.</string>
+</resources>
