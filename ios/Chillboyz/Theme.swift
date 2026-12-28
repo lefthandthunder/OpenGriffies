@@ -7,9 +7,9 @@ import UIKit
 extension Color {
     static let cbBackground = Color(hex: 0x0B0B0B)
     static let cbCard = Color(hex: 0x171717)
-    static let cbLine = Color(hex: 0x2A2A2A)
+    static let cbLine = adaptiveContrast(standard: 0x2A2A2A, increased: 0x8B8B8B)
     static let cbText = Color(hex: 0xF5F5F5)
-    static let cbMuted = Color(hex: 0x9A9A9A)
+    static let cbMuted = adaptiveContrast(standard: 0x9A9A9A, increased: 0xE0E0E0)
     static let cbBlue = Color(hex: 0x87D9F5)
     static let cbInk = Color(hex: 0x0B1A2E)
     static let cbDanger = Color(hex: 0xFF6B6B)
@@ -23,6 +23,22 @@ extension Color {
             green: Double((hex >> 8) & 0xFF) / 255,
             blue: Double(hex & 0xFF) / 255
         )
+    }
+
+    private static func adaptiveContrast(standard: UInt32, increased: UInt32) -> Color {
+        #if canImport(UIKit)
+        return Color(uiColor: UIColor { traits in
+            let hex = traits.accessibilityContrast == .high ? increased : standard
+            return UIColor(
+                red: CGFloat((hex >> 16) & 0xFF) / 255,
+                green: CGFloat((hex >> 8) & 0xFF) / 255,
+                blue: CGFloat(hex & 0xFF) / 255,
+                alpha: 1
+            )
+        })
+        #else
+        return Color(hex: standard)
+        #endif
     }
 
     static func of(_ source: Source) -> Color {
