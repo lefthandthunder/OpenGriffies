@@ -72,6 +72,7 @@ fun CommunityScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val generation = remember { model.sniffiesInboxGeneration }
     var draft by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -82,7 +83,7 @@ fun CommunityScreen(
             scope.launch {
                 sending = true
                 try {
-                    model.sendCommunityPhoto(context, uri, draft)
+                    model.sendCommunityPhoto(context, uri, draft, generation)
                     draft = ""
                     error = null
                 } catch (e: Exception) {
@@ -172,7 +173,7 @@ fun CommunityScreen(
                     scope.launch {
                         sending = true
                         try {
-                            model.sendCommunity(text)
+                            model.sendCommunity(text, generation)
                             draft = ""
                             error = null
                         } catch (e: Exception) {
@@ -191,11 +192,11 @@ fun CommunityScreen(
             model = model,
             hint = "Posts to the community chat with your caption.",
             onSaved = { photo ->
-                model.sendDrawerPhotoToCommunity(photo, draft)
+                model.sendDrawerPhotoToCommunity(photo, draft, generation)
                 draft = ""
             },
             onNew = { uri ->
-                model.sendCommunityPhoto(context, uri, draft)
+                model.sendCommunityPhoto(context, uri, draft, generation)
                 draft = ""
             },
             onClose = { showDrawer = false },

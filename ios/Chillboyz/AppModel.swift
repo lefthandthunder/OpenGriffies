@@ -29,7 +29,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var inboxPins: Set<String> = []
     @Published private var regularInboxAccounts: [Source: String] = [:]
     // Main-actor generation; switching away and back still invalidates an old pass.
-    private(set) var sniffiesInboxGeneration: UInt64 = 0
+    @Published private(set) var sniffiesInboxGeneration: UInt64 = 0
     private var fetchedInboxAccounts: [Source: String] = [:]
     private static let inboxPinsKey = "localInboxPins.v1"
     @Published private(set) var gridWarnings: [String] = []
@@ -196,6 +196,7 @@ final class AppModel: ObservableObject {
     // MARK: Accounts
 
     func signIn(_ source: Source, email: String, password: String) async throws {
+        if source == .sniffies, !anonymousMode { invalidateSniffiesInbox() }
         switch source {
         case .sniffies: try await sniffies.login(email: email, password: password)
         case .grindr: try await grindr.login(email: email, password: password)
@@ -249,7 +250,9 @@ final class AppModel: ObservableObject {
 
     /// Save the anonymous burner from the browser setup. Does not turn mode on by itself.
     func saveAnonymousBurner(cookies: [String: String]) async throws {
+        if anonymousMode { invalidateSniffiesInbox() }
         try await sniffiesAnon.loginWithCookies(cookies: cookies, email: Self.anonymousEmail)
+        if anonymousMode { invalidateSniffiesInbox() }
         guard await sniffiesAnon.signedIn else {
             throw ApiError(status: 502, message: "Sniffies did not accept the anonymous burner.")
         }
@@ -298,6 +301,9 @@ final class AppModel: ObservableObject {
 
     private func invalidateSniffiesInbox() {
         sniffiesInboxGeneration &+= 1
+        communityPosts = []
+        communityWarnings = []
+        pendingChat = nil
         fetchedInboxAccounts[.sniffies] = nil
         conversations.removeAll { $0.source == .sniffies }
         chatWarnings.removeAll { $0.hasPrefix("Sniffies: ") }
@@ -680,7 +686,11 @@ final class AppModel: ObservableObject {
     }
 
     func refreshCommunity() async {
-        guard await activeSniffies.signedIn else {
+        let generation = sniffiesInboxGeneration
+        let client = activeSniffies
+        let signedIn = await client.signedIn
+        guard generation == sniffiesInboxGeneration, !Task.isCancelled else { return }
+        guard signedIn else {
             communityPosts = []
             communityWarnings = []
             return
@@ -689,7 +699,8 @@ final class AppModel: ObservableObject {
         loadingCommunity = true
         defer { loadingCommunity = false }
         do {
-            let fetched = try await activeSniffies.community()
+            let fetched = try await client.community()
+            guard generation == sniffiesInboxGeneration, !Task.isCancelled else { return }
             // Global Chat pulls back recent messages when a new one is added.
             // Keep the last two hours of posts we already showed too, so an
             // earlier "hey" stays above a later "hello" from the same person.
@@ -704,14 +715,15 @@ final class AppModel: ObservableObject {
             communityPosts = byId.values.sorted { ($0.at ?? .distantPast) < ($1.at ?? .distantPast) }
             communityWarnings = []
         } catch {
+            guard generation == sniffiesInboxGeneration, !Task.isCancelled else { return }
             communityWarnings = ["Sniffies: " + error.localizedDescription]
             await noteAuthFailure(error, .sniffies)
         }
     }
 
-    func sendCommunity(_ text: String) async throws {
-        try await activeSniffies.sendCommunity(text: text)
-        await refreshCommunity()
+    func sendCommunity(_ text: String, generation: UInt64) async throws {
+        try await sniffiesFor(generation).sendCommunity(text: text)
+        if generation == sniffiesInboxGeneration { await refreshCommunity() }
     }
 
     /// One place with its Place Wall chat and checked-in people.
@@ -882,6 +894,7 @@ final class AppModel: ObservableObject {
     /// Called by an open chat too, so a reply goes out without waiting for
     /// the 20-second inbox poll.
     func awayRespond(target: ChatTarget, messages: [Message]) async {
+        guard isCurrentChat(target) else { return }
         guard let convoId = target.conversationId else { return }
         let individual = individualAIOn && isIndividualAI(convoId)
         guard individual || awaySettings() != nil else { return }
@@ -914,9 +927,9 @@ final class AppModel: ObservableObject {
         defer { awayInFlight.remove(conversationId) }
         do {
             let reply = try await AwayAI.reply(to: turns, settings: settings)
-            guard inboxGeneration == nil || inboxGeneration == sniffiesInboxGeneration else { return }
+            guard isCurrentChat(target), inboxGeneration == nil || inboxGeneration == sniffiesInboxGeneration else { return }
             _ = try await send(reply, to: target)
-            guard inboxGeneration == nil || inboxGeneration == sniffiesInboxGeneration else { return }
+            guard isCurrentChat(target), inboxGeneration == nil || inboxGeneration == sniffiesInboxGeneration else { return }
             var updated = handled
             updated[conversationId] = lastIncoming.id
             d.set(updated, forKey: "awayHandled")
@@ -927,18 +940,19 @@ final class AppModel: ObservableObject {
                 conversations[index].unread = 0
             }
         } catch {
-            guard inboxGeneration == nil || inboxGeneration == sniffiesInboxGeneration else { return }
+            guard isCurrentChat(target), inboxGeneration == nil || inboxGeneration == sniffiesInboxGeneration else { return }
             notice = "Away reply failed: \(error.localizedDescription)"
         }
     }
 
-    private func chatTarget(for convo: Conversation) -> ChatTarget {
+    func chatTarget(for convo: Conversation) -> ChatTarget {
         ChatTarget(
             conversationId: convo.conversationId,
             userId: convo.userId,
             source: convo.source,
-            title: convo.name.isEmpty ? convo.source.label : convo.name,
-            photo: convo.photo
+            title: convo.name.isEmpty ? (convo.age.map(String.init) ?? convo.source.label) : convo.name,
+            photo: convo.photo,
+            sniffiesGeneration: convo.source == .sniffies ? sniffiesInboxGeneration : nil
         )
     }
 
@@ -1116,17 +1130,32 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func isCurrentChat(_ target: ChatTarget) -> Bool {
+        target.source != .sniffies || target.sniffiesGeneration == sniffiesInboxGeneration
+    }
+
+    private func sniffiesFor(_ generation: UInt64?) throws -> SniffiesClient {
+        guard generation == sniffiesInboxGeneration else {
+            throw ApiError(status: 409, message: "Sniffies session changed. Reopen this view.")
+        }
+        return activeSniffies
+    }
+
     func thread(_ target: ChatTarget) async throws -> Thread {
+        if target.source == .sniffies { _ = try sniffiesFor(target.sniffiesGeneration) }
         guard let convoId = target.conversationId else { return Thread(messages: [], theirReadId: nil) }
         switch target.source {
-        case .sniffies: return try await activeSniffies.thread(convoId)
+        case .sniffies:
+            let thread = try await sniffiesFor(target.sniffiesGeneration).thread(convoId)
+            _ = try sniffiesFor(target.sniffiesGeneration)
+            return thread
         case .grindr: return try await grindr.thread(convoId)
         }
     }
 
     func send(_ text: String, to target: ChatTarget) async throws -> String? {
         switch target.source {
-        case .sniffies: return try await activeSniffies.send(conversationId: target.conversationId, userId: target.userId, text: text)
+        case .sniffies: return try await sniffiesFor(target.sniffiesGeneration).send(conversationId: target.conversationId, userId: target.userId, text: text)
         case .grindr: return try await grindr.send(conversationId: target.conversationId, userId: target.userId, text: text)
         }
     }
@@ -1137,7 +1166,7 @@ final class AppModel: ObservableObject {
             try ImagePrep.jpeg(data)
         }.value
         switch target.source {
-        case .sniffies: return try await activeSniffies.sendPhoto(conversationId: target.conversationId, userId: target.userId, jpeg: jpeg)
+        case .sniffies: return try await sniffiesFor(target.sniffiesGeneration).sendPhoto(conversationId: target.conversationId, userId: target.userId, jpeg: jpeg)
         case .grindr: return try await grindr.sendPhoto(conversationId: target.conversationId, userId: target.userId, jpeg: jpeg)
         }
     }
@@ -1145,10 +1174,13 @@ final class AppModel: ObservableObject {
     func markRead(_ target: ChatTarget, lastIncoming: Message) async {
         guard let convoId = target.conversationId else { return }
         switch target.source {
-        case .sniffies: await activeSniffies.markRead(conversationId: convoId, userId: target.userId, messageId: lastIncoming.id)
+        case .sniffies:
+            guard let client = try? sniffiesFor(target.sniffiesGeneration) else { return }
+            await client.markRead(conversationId: convoId, userId: target.userId, messageId: lastIncoming.id)
         case .grindr: await grindr.markRead(conversationId: convoId, messageId: lastIncoming.id)
         }
-        if let index = conversations.firstIndex(where: { $0.conversationId == convoId }) {
+        guard isCurrentChat(target) else { return }
+        if let index = conversations.firstIndex(where: { $0.source == target.source && $0.conversationId == convoId }) {
             conversations[index].unread = 0
         }
     }
@@ -1164,9 +1196,10 @@ final class AppModel: ObservableObject {
     /// An existing chat with this person, so a profile can open it.
     func chatTarget(for card: Card, profile: Profile?) -> ChatTarget {
         let convoId = profile?.conversationId ?? card.conversationId
-            ?? conversations.first { $0.userId == card.id }?.conversationId
+            ?? conversations.first { $0.source == card.source && $0.userId == card.id }?.conversationId
         let title = card.name.isEmpty ? (card.age.map(String.init) ?? card.source.label) : card.name
-        return ChatTarget(conversationId: convoId, userId: card.id, source: card.source, title: title, photo: card.photo)
+        return ChatTarget(conversationId: convoId, userId: card.id, source: card.source, title: title, photo: card.photo,
+                          sniffiesGeneration: card.source == .sniffies ? sniffiesInboxGeneration : nil)
     }
 
     // MARK: Harem
@@ -1318,48 +1351,58 @@ final class AppModel: ObservableObject {
 
     /// Saved chat photos from Sniffies and the Grindr drawer.
     func drawerPhotos() async -> [DrawerPhoto] {
+        let generation = sniffiesInboxGeneration
+        let client = activeSniffies
         var all: [DrawerPhoto] = []
-        if await activeSniffies.signedIn {
-            all += (try? await activeSniffies.savedChatPhotos()) ?? []
+        if await client.signedIn, generation == sniffiesInboxGeneration {
+            let photos = (try? await client.savedChatPhotos()) ?? []
+            all += photos.map { photo in
+                var scoped = photo
+                scoped.sniffiesGeneration = generation
+                return scoped
+            }
         }
         if await grindr.signedIn {
             all += (try? await grindr.drawerPhotos()) ?? []
         }
-        return all
+        return generation == sniffiesInboxGeneration ? all : all.filter { $0.source != .sniffies }
     }
 
     /// Send a photo from the drawer to a chat. Same-network photos re-send
     /// without a new upload; other photos are downloaded and uploaded again.
     func sendDrawerPhoto(_ photo: DrawerPhoto, to target: ChatTarget) async throws -> String? {
+        if photo.source == .sniffies { _ = try sniffiesFor(photo.sniffiesGeneration) }
         if target.source == .sniffies, let file = photo.sniffiesFile {
-            return try await activeSniffies.sendSavedPhoto(conversationId: target.conversationId, userId: target.userId, fileName: file)
+            return try await sniffiesFor(target.sniffiesGeneration).sendSavedPhoto(conversationId: target.conversationId, userId: target.userId, fileName: file)
         }
         if target.source == .grindr, let mediaId = photo.grindrMediaId {
             return try await grindr.sendDrawerPhoto(conversationId: target.conversationId, userId: target.userId, mediaId: mediaId)
         }
         guard let url = photo.urls.first else { throw ApiError(status: 400, message: "That photo is unavailable.") }
         let data = try await Self.fetchPhotoData(url)
+        if photo.source == .sniffies { _ = try sniffiesFor(photo.sniffiesGeneration) }
         return try await sendPhoto(data, to: target)
     }
 
-    func sendCommunityPhoto(_ data: Data, caption: String) async throws {
+    func sendCommunityPhoto(_ data: Data, caption: String, generation: UInt64) async throws {
         let jpeg = try await Task.detached(priority: .userInitiated) {
             try ImagePrep.jpeg(data)
         }.value
-        try await activeSniffies.sendCommunityPhoto(jpeg: jpeg, caption: caption)
-        await refreshCommunity()
+        try await sniffiesFor(generation).sendCommunityPhoto(jpeg: jpeg, caption: caption)
+        if generation == sniffiesInboxGeneration { await refreshCommunity() }
     }
 
-    func sendDrawerPhotoToCommunity(_ photo: DrawerPhoto, caption: String) async throws {
+    func sendDrawerPhotoToCommunity(_ photo: DrawerPhoto, caption: String, generation: UInt64) async throws {
+        if photo.source == .sniffies { _ = try sniffiesFor(photo.sniffiesGeneration) }
         if let file = photo.sniffiesFile {
-            try await activeSniffies.sendSavedCommunityPhoto(fileName: file, caption: caption)
+            try await sniffiesFor(generation).sendSavedCommunityPhoto(fileName: file, caption: caption)
         } else {
             guard let url = photo.urls.first else { throw ApiError(status: 400, message: "That photo is unavailable.") }
             let data = try await Self.fetchPhotoData(url)
             let jpeg = try ImagePrep.jpeg(data)
-            try await activeSniffies.sendCommunityPhoto(jpeg: jpeg, caption: caption)
+            try await sniffiesFor(generation).sendCommunityPhoto(jpeg: jpeg, caption: caption)
         }
-        await refreshCommunity()
+        if generation == sniffiesInboxGeneration { await refreshCommunity() }
     }
 
     // MARK: Place AI

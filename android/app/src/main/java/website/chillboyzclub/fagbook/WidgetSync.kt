@@ -25,6 +25,10 @@ import java.util.Collections
 
 /** Set by MainActivity so the app knows when it is on screen. */
 object AppState {
+    // Activity and foreground service run in the same process, on Main.
+    private var sharedModel: AppModel? = null
+    fun model(context: Context): AppModel = sharedModel ?: AppModel(context.applicationContext).also { sharedModel = it }
+
     @Volatile var foreground: Boolean = false
 }
 

@@ -70,7 +70,8 @@ class AppModel(context: Context) {
     var inboxPins by mutableStateOf(prefs.getStringSet(inboxPinsKey, emptySet()).orEmpty().toSet())
         private set
     // Main-dispatcher generation; switching away and back still invalidates an old pass.
-    private var sniffiesInboxGeneration = 0L
+    var sniffiesInboxGeneration by mutableStateOf(0L)
+        private set
     private var fetchedInboxAccounts by mutableStateOf<Map<Source, String>>(emptyMap())
     var gridWarnings by mutableStateOf<List<String>>(emptyList())
     var chatWarnings by mutableStateOf<List<String>>(emptyList())
@@ -334,6 +335,7 @@ class AppModel(context: Context) {
     // MARK: Accounts
 
     suspend fun signIn(source: Source, email: String, password: String) {
+        if (source == Source.sniffies && !anonymousMode) invalidateSniffiesInbox()
         when (source) {
             Source.sniffies -> sniffies.login(email, password)
             Source.grindr -> grindr.login(email, password)
@@ -363,6 +365,7 @@ class AppModel(context: Context) {
 
     /** Finish a Sniffies sign-in with cookies from the in-app browser. */
     suspend fun signInSniffiesWithCookies(cookies: Map<String, String>, email: String) {
+        if (!anonymousMode) invalidateSniffiesInbox()
         sniffies.loginWithCookies(cookies, email)
         if (!anonymousMode) invalidateSniffiesInbox()
         syncAccounts()
@@ -373,7 +376,9 @@ class AppModel(context: Context) {
 
     /** Save the anonymous burner from the browser setup. Does not turn mode on by itself. */
     suspend fun saveAnonymousBurner(cookies: Map<String, String>) {
+        if (anonymousMode) invalidateSniffiesInbox()
         sniffiesAnon.loginWithCookies(cookies, ANONYMOUS_EMAIL)
+        if (anonymousMode) invalidateSniffiesInbox()
         if (!sniffiesAnon.signedIn) throw ApiError(502, "Sniffies did not accept the anonymous burner.")
     }
 
@@ -416,6 +421,8 @@ class AppModel(context: Context) {
 
     private fun invalidateSniffiesInbox() {
         sniffiesInboxGeneration++
+        communityPosts = emptyList()
+        communityWarnings = emptyList()
         fetchedInboxAccounts = fetchedInboxAccounts - Source.sniffies
         conversations = conversations.filter { it.source != Source.sniffies }
         chatWarnings = chatWarnings.filterNot { it.startsWith("Sniffies: ") }
@@ -771,7 +778,9 @@ class AppModel(context: Context) {
     }
 
     suspend fun refreshCommunitySuspend() {
-        if (!activeSniffies.signedIn) {
+        val generation = sniffiesInboxGeneration
+        val client = activeSniffies
+        if (!client.signedIn) {
             communityPosts = emptyList()
             communityWarnings = emptyList()
             return
@@ -779,7 +788,8 @@ class AppModel(context: Context) {
         if (loadingCommunity) return
         loadingCommunity = true
         try {
-            val fetched = activeSniffies.community()
+            val fetched = client.community()
+            if (generation != sniffiesInboxGeneration) return
             // Keep the last two hours of posts we already showed too.
             val cutoff = System.currentTimeMillis() - 2 * 60 * 60 * 1000
             val byId = LinkedHashMap<String, CommunityPost>()
@@ -788,6 +798,7 @@ class AppModel(context: Context) {
             communityPosts = byId.values.sortedBy { it.at ?: Long.MIN_VALUE }
             communityWarnings = emptyList()
         } catch (e: Exception) {
+            if (generation != sniffiesInboxGeneration) return
             communityWarnings = listOf("Sniffies: ${e.message}")
             noteAuthFailure(e, Source.sniffies)
         } finally {
@@ -795,9 +806,9 @@ class AppModel(context: Context) {
         }
     }
 
-    suspend fun sendCommunity(text: String) {
-        activeSniffies.sendCommunity(text)
-        refreshCommunitySuspend()
+    suspend fun sendCommunity(text: String, generation: Long) {
+        sniffiesFor(generation).sendCommunity(text)
+        if (generation == sniffiesInboxGeneration) refreshCommunitySuspend()
     }
 
     suspend fun place(id: String): PlaceDetail = activeSniffies.place(id)
@@ -1050,6 +1061,7 @@ class AppModel(context: Context) {
 
     /** Called by an open chat too, so a reply goes out without waiting for the inbox poll. */
     suspend fun awayRespond(target: ChatTarget, messages: List<Message>) {
+        if (!isCurrentChat(target)) return
         val convoId = target.conversationId ?: return
         val individual = individualAIOn && isIndividualAI(convoId)
         if (!individual && awaySettings() == null) return
@@ -1080,9 +1092,9 @@ class AppModel(context: Context) {
         awayInFlight.add(conversationId)
         try {
             val reply = AwayAI.reply(turns, settings)
-            if (inboxGeneration != null && inboxGeneration != sniffiesInboxGeneration) return
+            if (!isCurrentChat(target) || inboxGeneration != null && inboxGeneration != sniffiesInboxGeneration) return
             send(target, reply)
-            if (inboxGeneration != null && inboxGeneration != sniffiesInboxGeneration) return
+            if (!isCurrentChat(target) || inboxGeneration != null && inboxGeneration != sniffiesInboxGeneration) return
             val updated = loadMap("awayHandled")
             updated[conversationId] = lastIncoming.id
             saveMap("awayHandled", updated)
@@ -1092,7 +1104,7 @@ class AppModel(context: Context) {
                 } else it
             }
         } catch (e: Exception) {
-            if (inboxGeneration != null && inboxGeneration != sniffiesInboxGeneration) return
+            if (!isCurrentChat(target) || inboxGeneration != null && inboxGeneration != sniffiesInboxGeneration) return
             notice = "Away reply failed: ${e.message}"
         } finally {
             awayInFlight.remove(conversationId)
@@ -1119,7 +1131,7 @@ class AppModel(context: Context) {
 
     fun chatTargetFor(convo: Conversation): ChatTarget {
         val title = if (convo.name.isEmpty()) (convo.age?.toString() ?: convo.source.label) else convo.name
-        return ChatTarget(convo.conversationId, convo.userId, convo.source, title, convo.photo)
+        return ChatTarget(convo.conversationId, convo.userId, convo.source, title, convo.photo, chatGeneration(convo.source))
     }
 
     // MARK: Bark alerts
@@ -1289,28 +1301,39 @@ class AppModel(context: Context) {
     /** An existing chat with this person, so a profile can open it. */
     fun chatTargetFor(card: Card, profile: Profile?): ChatTarget {
         val convoId = profile?.conversationId ?: card.conversationId
-            ?: conversations.firstOrNull { it.userId == card.id }?.conversationId
+            ?: conversations.firstOrNull { it.source == card.source && it.userId == card.id }?.conversationId
         val title = if (card.name.isEmpty()) (card.age?.toString() ?: card.source.label) else card.name
-        return ChatTarget(convoId, card.id, card.source, title, card.photo)
+        return ChatTarget(convoId, card.id, card.source, title, card.photo, chatGeneration(card.source))
+    }
+
+    private fun chatGeneration(source: Source): Long? = sniffiesInboxGeneration.takeIf { source == Source.sniffies }
+
+    fun isCurrentChat(target: ChatTarget): Boolean =
+        target.source != Source.sniffies || target.sniffiesGeneration == sniffiesInboxGeneration
+
+    private fun sniffiesFor(generation: Long?): SniffiesClient {
+        if (generation != sniffiesInboxGeneration) throw ApiError(409, "Sniffies session changed. Reopen this view.")
+        return activeSniffies
     }
 
     suspend fun thread(target: ChatTarget): Thread {
+        if (target.source == Source.sniffies) sniffiesFor(target.sniffiesGeneration)
         val convoId = target.conversationId ?: return Thread(emptyList(), null)
         return when (target.source) {
-            Source.sniffies -> activeSniffies.thread(convoId)
+            Source.sniffies -> sniffiesFor(target.sniffiesGeneration).thread(convoId).also { sniffiesFor(target.sniffiesGeneration) }
             Source.grindr -> grindr.thread(convoId)
         }
     }
 
     suspend fun send(target: ChatTarget, text: String): String? = when (target.source) {
-        Source.sniffies -> activeSniffies.send(target.conversationId, target.userId, text)
+        Source.sniffies -> sniffiesFor(target.sniffiesGeneration).send(target.conversationId, target.userId, text)
         Source.grindr -> grindr.send(target.conversationId, target.userId, text)
     }
 
     suspend fun sendPhoto(context: Context, uri: android.net.Uri, target: ChatTarget): String? {
         val jpeg = ImagePrep.jpeg(context, uri)
         return when (target.source) {
-            Source.sniffies -> activeSniffies.sendPhoto(target.conversationId, target.userId, jpeg)
+            Source.sniffies -> sniffiesFor(target.sniffiesGeneration).sendPhoto(target.conversationId, target.userId, jpeg)
             Source.grindr -> grindr.sendPhoto(target.conversationId, target.userId, jpeg)
         }
     }
@@ -1318,7 +1341,7 @@ class AppModel(context: Context) {
     suspend fun sendPhotoBytes(data: ByteArray, target: ChatTarget): String? {
         val jpeg = ImagePrep.jpeg(data)
         return when (target.source) {
-            Source.sniffies -> activeSniffies.sendPhoto(target.conversationId, target.userId, jpeg)
+            Source.sniffies -> sniffiesFor(target.sniffiesGeneration).sendPhoto(target.conversationId, target.userId, jpeg)
             Source.grindr -> grindr.sendPhoto(target.conversationId, target.userId, jpeg)
         }
     }
@@ -1326,10 +1349,14 @@ class AppModel(context: Context) {
     suspend fun markRead(target: ChatTarget, incoming: Message) {
         val convoId = target.conversationId ?: return
         when (target.source) {
-            Source.sniffies -> activeSniffies.markRead(convoId, target.userId, incoming.id)
+            Source.sniffies -> {
+                if (!isCurrentChat(target)) return
+                sniffiesFor(target.sniffiesGeneration).markRead(convoId, target.userId, incoming.id)
+            }
             Source.grindr -> grindr.markRead(convoId, incoming.id)
         }
-        conversations = conversations.map { if (it.conversationId == convoId) it.copy(unread = 0) else it }
+        if (!isCurrentChat(target)) return
+        conversations = conversations.map { if (it.source == target.source && it.conversationId == convoId) it.copy(unread = 0) else it }
     }
 
     suspend fun block(card: Card) {
@@ -1343,43 +1370,48 @@ class AppModel(context: Context) {
     // MARK: Photo drawer
 
     suspend fun drawerPhotos(): List<DrawerPhoto> {
+        val generation = sniffiesInboxGeneration
+        val client = activeSniffies
         val all = ArrayList<DrawerPhoto>()
-        if (activeSniffies.signedIn) {
-            try { all += activeSniffies.savedChatPhotos() } catch (e: Exception) { /* best effort */ }
+        if (client.signedIn) {
+            try { all += client.savedChatPhotos().map { it.copy(sniffiesGeneration = generation) } } catch (e: Exception) { /* best effort */ }
         }
         if (grindr.signedIn) {
             try { all += grindr.drawerPhotos() } catch (e: Exception) { /* best effort */ }
         }
-        return all
+        return if (generation == sniffiesInboxGeneration) all else all.filter { it.source != Source.sniffies }
     }
 
     suspend fun sendDrawerPhoto(photo: DrawerPhoto, target: ChatTarget): String? {
+        if (photo.source == Source.sniffies) sniffiesFor(photo.sniffiesGeneration)
         if (target.source == Source.sniffies && photo.sniffiesFile != null) {
-            return activeSniffies.sendSavedPhoto(target.conversationId, target.userId, photo.sniffiesFile)
+            return sniffiesFor(target.sniffiesGeneration).sendSavedPhoto(target.conversationId, target.userId, photo.sniffiesFile)
         }
         if (target.source == Source.grindr && photo.grindrMediaId != null) {
             return grindr.sendDrawerPhoto(target.conversationId, target.userId, photo.grindrMediaId)
         }
         val url = photo.urls.firstOrNull() ?: throw ApiError(400, "That photo is unavailable.")
         val data = fetchPhotoData(url)
+        if (photo.source == Source.sniffies) sniffiesFor(photo.sniffiesGeneration)
         return sendPhotoBytes(data, target)
     }
 
-    suspend fun sendCommunityPhoto(context: Context, uri: android.net.Uri, caption: String) {
+    suspend fun sendCommunityPhoto(context: Context, uri: android.net.Uri, caption: String, generation: Long) {
         val jpeg = ImagePrep.jpeg(context, uri)
-        activeSniffies.sendCommunityPhoto(jpeg, caption)
-        refreshCommunitySuspend()
+        sniffiesFor(generation).sendCommunityPhoto(jpeg, caption)
+        if (generation == sniffiesInboxGeneration) refreshCommunitySuspend()
     }
 
-    suspend fun sendDrawerPhotoToCommunity(photo: DrawerPhoto, caption: String) {
+    suspend fun sendDrawerPhotoToCommunity(photo: DrawerPhoto, caption: String, generation: Long) {
+        if (photo.source == Source.sniffies) sniffiesFor(photo.sniffiesGeneration)
         if (photo.sniffiesFile != null) {
-            activeSniffies.sendSavedCommunityPhoto(photo.sniffiesFile, caption)
+            sniffiesFor(generation).sendSavedCommunityPhoto(photo.sniffiesFile, caption)
         } else {
             val url = photo.urls.firstOrNull() ?: throw ApiError(400, "That photo is unavailable.")
             val data = fetchPhotoData(url)
-            activeSniffies.sendCommunityPhoto(ImagePrep.jpeg(data), caption)
+            sniffiesFor(generation).sendCommunityPhoto(ImagePrep.jpeg(data), caption)
         }
-        refreshCommunitySuspend()
+        if (generation == sniffiesInboxGeneration) refreshCommunitySuspend()
     }
 
     // MARK: Place AI

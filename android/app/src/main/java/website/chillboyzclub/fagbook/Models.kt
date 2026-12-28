@@ -95,6 +95,7 @@ data class ChatTarget(
     val source: Source,
     val title: String,
     val photo: List<String> = emptyList(),
+    val sniffiesGeneration: Long? = null,
 )
 
 object Units {
@@ -161,6 +162,7 @@ data class DrawerPhoto(
     val urls: List<String>,
     val sniffiesFile: String? = null,
     val grindrMediaId: String? = null,
+    val sniffiesGeneration: Long? = null,
 )
 
 data class Profile(

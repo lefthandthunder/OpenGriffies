@@ -29,7 +29,7 @@ class KeepAliveService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        model = AppModel(applicationContext)
+        model = AppState.model(applicationContext)
         startInForeground()
         scope.launch {
             while (isActive) {

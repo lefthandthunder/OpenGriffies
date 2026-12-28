@@ -22,6 +22,7 @@ actor SniffiesClient {
     static let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
 
     private(set) var session: SniffiesSession?
+    private var sessionVersion: UInt64 = 0
     private let persist: @Sendable (SniffiesSession?) -> Void
 
     // Learned from the inbox: conversation -> other user, and what reads need.
@@ -62,6 +63,12 @@ actor SniffiesClient {
 
     var country: String { session?.country ?? "US" }
 
+    private func requireCurrentSession(_ expected: UInt64) throws {
+        guard sessionVersion == expected else {
+            throw ApiError(status: 409, message: "Sniffies session changed. Reopen this view.")
+        }
+    }
+
     // MARK: Requests
 
     private func headers(cookie: String, json: Bool) -> [(String, String)] {
@@ -86,7 +93,9 @@ actor SniffiesClient {
         let url = try HTTP.url("https://\(current.apiHost)", path, query: query)
         let cookie = current.jar.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
         let payload = body.flatMap { JSON.encode($0) }
+        let version = sessionVersion
         let result = try await HTTP.send(method, url, headers: headers(cookie: cookie, json: payload != nil), body: payload, service: "Sniffies")
+        try requireCurrentSession(version)
         let fresh = result.cookies
         if !fresh.isEmpty, var updated = session {
             updated.jar.merge(fresh) { _, new in new }
@@ -151,6 +160,7 @@ actor SniffiesClient {
             var fresh = SniffiesSession(jar: jar, apiHost: host, email: email, ownLoc: nil, country: "US", units: "imperial")
             Self.remember(account: result.data, into: &fresh)
             resetCaches()
+            sessionVersion &+= 1
             session = fresh
             persist(fresh)
             return
@@ -177,11 +187,13 @@ actor SniffiesClient {
             ownLoc: nil, country: "US", units: "imperial"
         )
         resetCaches()
+        sessionVersion &+= 1
         session = fresh
         persist(fresh)
         do {
             _ = try await currentUser()
         } catch let error as ApiError where error.status == 401 || error.status == 403 {
+            sessionVersion &+= 1
             session = nil
             persist(nil)
             throw ApiError(status: 401, message: "Sniffies did not accept the browser sign-in. Try again.")
@@ -191,6 +203,7 @@ actor SniffiesClient {
     }
 
     func logout() {
+        sessionVersion &+= 1
         session = nil
         resetCaches()
         persist(nil)
@@ -977,7 +990,9 @@ actor SniffiesClient {
     /// your saved chat photos so it shows in the Photo drawer.
     func uploadChatPhoto(jpeg: Data) async throws -> String {
         let fileName = Self.randomName() + "-chat-pic.jpeg"
+        let version = sessionVersion
         try await s3Upload(group: "chat", fileName: fileName, jpeg: jpeg)
+        try requireCurrentSession(version)
         // The upload lands in tmp/. Registering it moves it to the chat bucket.
         _ = try requireOK(try await api("POST", "/api/visitor/current/set-chat-photo", body: ["fileName": fileName]), [200, 201])
         noteChatPhoto(fileName)
@@ -1084,7 +1099,9 @@ actor SniffiesClient {
     /// a fresh signature and try once more (the first URL may have expired).
     private func s3Upload(group: String, fileName: String, jpeg: Data) async throws {
         var lastFailure = "Photo upload failed."
+        let version = sessionVersion
         for _ in 0..<2 {
+            try requireCurrentSession(version)
             let signed = try requireOK(try await api("POST", "/api/upload-signature", body: ["fileName": fileName, "photoGroup": group]))
             guard let meta = JSON.object(signed.data),
                   let target = meta.str("url").flatMap(URL.init(string:)),
@@ -1221,10 +1238,11 @@ actor SniffiesClient {
 
     /// Log out on Sniffies too, then forget the session. Anonymous profiles are deleted on log out.
     func endSession() async {
+        let version = sessionVersion
         if session?.signedIn == true {
             _ = try? await api("PUT", "/api/user/logout", body: JSONObject())
         }
-        logout()
+        if sessionVersion == version { logout() }
     }
 
     /// Blocked-pair user ids for this account, from /api/blocking/get-batch.

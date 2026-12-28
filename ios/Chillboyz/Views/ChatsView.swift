@@ -188,8 +188,7 @@ struct ChatsView: View {
     }
 
     private func target(for convo: Conversation) -> ChatTarget {
-        let title = convo.name.isEmpty ? (convo.age.map(String.init) ?? convo.source.label) : convo.name
-        return ChatTarget(conversationId: convo.conversationId, userId: convo.userId, source: convo.source, title: title, photo: convo.photo)
+        model.chatTarget(for: convo)
     }
 }
 

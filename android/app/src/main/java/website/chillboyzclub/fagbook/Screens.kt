@@ -1165,6 +1165,7 @@ fun ChatScreen(
     var sendError by remember { mutableStateOf<String?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var showDrawer by remember { mutableStateOf(false) }
+    LaunchedEffect(model.sniffiesInboxGeneration) { showDrawer = false }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()

@@ -32,7 +32,7 @@ extension View {
             case .profile(let card):
                 ProfileView(card: card)
             case .chat(let target):
-                ChatView(target: target)
+                SessionChatRoute(target: target)
             case .place(let place):
                 PlaceDetailView(place: place)
             case .harem:
@@ -42,6 +42,19 @@ extension View {
             case .profileSpot(let spot):
                 ProfileSpotView(spot: spot)
             }
+        }
+    }
+}
+
+private struct SessionChatRoute: View {
+    @EnvironmentObject private var model: AppModel
+    let target: ChatTarget
+
+    var body: some View {
+        if model.isCurrentChat(target) {
+            ChatView(target: target)
+        } else {
+            Text("Sniffies session changed. Reopen the chat from your inbox.")
         }
     }
 }

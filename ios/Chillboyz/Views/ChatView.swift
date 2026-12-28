@@ -136,6 +136,10 @@ struct ChatView: View {
                 }
             }
         }
+        .onChange(of: model.sniffiesInboxGeneration) { _, _ in
+            showPhotoDrawer = false
+            if target.source == .sniffies { viewerPhoto = nil }
+        }
         .hideKeyboardButton()
         .sheet(isPresented: $showPhotoDrawer) {
             PhotoDrawerView(

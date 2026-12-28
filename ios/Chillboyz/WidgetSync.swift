@@ -178,13 +178,7 @@ final class WidgetSync {
 
             // Read this chat only when its last message changed.
             if cache.chats[convo.conversationId]?.stamp != stamp {
-                let target = ChatTarget(
-                    conversationId: convo.conversationId,
-                    userId: convo.userId,
-                    source: convo.source,
-                    title: convo.name,
-                    photo: convo.photo
-                )
+                let target = model.chatTarget(for: convo)
                 if let thread = try? await model.thread(target) {
                     let incoming = thread.messages.filter { !$0.mine }.count
                     person.incoming = incoming
