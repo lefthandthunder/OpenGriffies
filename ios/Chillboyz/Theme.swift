@@ -101,17 +101,34 @@ struct RemoteImage: View {
     /// Run when the photo itself is tapped (not the eye button).
     var onTap: (() -> Void)? = nil
     var eyeSize: CGFloat = 26
+    var openActionLabel: Text? = nil
 
     @AppStorage("privacyMode") private var privacyMode = false
     @State private var index = 0
     @State private var revealed = false
     @State private var hideTask: Task<Void, Never>?
+    @FocusState private var openFocused: Bool
 
     private var locked: Bool { privacy && privacyMode && !revealed }
 
     var body: some View {
         ZStack {
-            if let onTap {
+            if let onTap, let openActionLabel {
+                // Keep the profile action and the privacy reveal as sibling buttons.
+                Button(action: onTap) {
+                    styledImage.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(openActionLabel)
+                .focused($openFocused)
+                .overlay {
+                    if openFocused {
+                        Rectangle().strokeBorder(Color.cbBlue, lineWidth: 3)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+            } else if let onTap {
                 styledImage
                     .contentShape(Rectangle())
                     .onTapGesture { onTap() }

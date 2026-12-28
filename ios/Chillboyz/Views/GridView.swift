@@ -2,6 +2,7 @@ import SwiftUI
 
 struct GridView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @StateObject private var router = Router()
     @State private var showFilters = false
     @State private var showViews = false
@@ -42,6 +43,7 @@ struct GridView: View {
                                 CardCell(card: card) { router.openProfile(card) }
                             }
                         }
+                        .focusSection()
                     }
                     .id(ScrollAnchor.top)
                 }
@@ -60,6 +62,14 @@ struct GridView: View {
                                 proxy.scrollTo(ScrollAnchor.top, anchor: .top)
                             }
                             .keyboardShortcut(.upArrow, modifiers: [.command, .shift])
+                        }
+                    }
+                    if voiceOverEnabled && router.path.isEmpty && !showFilters && !showViews {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button("Refresh Nearby", systemImage: "arrow.clockwise") {
+                                Task { await model.refreshGrid() }
+                            }
+                            .disabled(model.loadingGrid || !model.signedInAnywhere)
                         }
                     }
                     ToolbarItem(placement: .navigation) {
@@ -148,7 +158,10 @@ struct CardCell: View {
     var body: some View {
         Color.cbCard
             .aspectRatio(1, contentMode: .fit)
-            .overlay { RemoteImage(urls: card.photo, onTap: onOpen, eyeSize: 28) }
+            .overlay {
+                RemoteImage(urls: card.photo, onTap: onOpen, eyeSize: 28,
+                            openActionLabel: Text("Open profile for \(profileName)"))
+            }
             .clipped()
             .overlay(alignment: .bottomLeading) {
                 Text(caption)
@@ -179,6 +192,11 @@ struct CardCell: View {
                 }
             }
             .contentShape(Rectangle())
+    }
+
+    private var profileName: String {
+        let identity = card.name.isEmpty ? card.source.label : "\(card.name), \(card.source.label)"
+        return card.age.map { "\(identity), \($0)" } ?? identity
     }
 
     private var caption: String {

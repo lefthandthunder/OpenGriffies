@@ -2,4 +2,5 @@
 <resources>
     <string name="nearby_scroll_top">Revenir en haut des profils à proximité</string>
     <string name="recent_views_scroll_top">Revenir en haut des vues récentes</string>
+    <string name="nearby_refresh">Actualiser les profils à proximité</string>
 </resources>

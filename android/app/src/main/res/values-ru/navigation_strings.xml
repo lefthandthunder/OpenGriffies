@@ -2,4 +2,5 @@
 <resources>
     <string name="nearby_scroll_top">К началу списка профилей поблизости</string>
     <string name="recent_views_scroll_top">К началу списка недавних просмотров</string>
+    <string name="nearby_refresh">Обновить профили поблизости</string>
 </resources>

@@ -412,6 +412,29 @@
         }
       }
     },
+    "Refresh Nearby": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh Nearby"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualiser les profils à proximité"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновить профили поблизости"
+          }
+        }
+      }
+    },
     "Scroll to top of Nearby": {
       "extractionState": "manual",
       "localizations": {

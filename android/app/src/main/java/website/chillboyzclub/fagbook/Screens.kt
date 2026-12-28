@@ -727,7 +727,7 @@ fun GridScreen(
             .scrollToTopShortcut(enabled = showScrollToTop && !locationMenu, onScroll = scrollToTop),
     ) {
         TopAppBar(
-            title = { Text("Nearby", fontWeight = FontWeight.Bold) },
+            title = { Text("Nearby", fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }) },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = CB.background, titleContentColor = CB.text),
             actions = {
                 if (showScrollToTop) {
@@ -816,7 +816,7 @@ fun GridScreen(
                     }
                 }
                 IconButton(onClick = { model.refreshGrid() }) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = CB.blue)
+                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.nearby_refresh), tint = CB.blue)
                 }
             },
         )
@@ -868,12 +868,17 @@ fun cardCaption(card: Card): String {
 
 @Composable
 fun CardCell(card: Card, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val identity = card.name.ifBlank { card.source.label }
+    val openLabel = stringResource(R.string.inbox_open_profile, identity)
     Box(
         Modifier
             .aspectRatio(1f)
             .clip(RoundedCornerShape(2.dp))
             .background(CB.card)
-            .clickable { onClick() },
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { if (cardCaption(card).isBlank()) contentDescription = openLabel },
     ) {
         RemoteImage(
             card.photo,
@@ -881,7 +886,6 @@ fun CardCell(card: Card, onClick: () -> Unit) {
             fill = true,
             privacy = true,
             eyeSize = 28,
-            onTap = onClick,
         )
         Box(Modifier.align(Alignment.TopStart).padding(5.dp)) { SourceTag(card.source) }
         if (card.unread > 0) {
@@ -914,6 +918,9 @@ fun CardCell(card: Card, onClick: () -> Unit) {
                 ).onlineGlow(card.online),
                 maxLines = 1,
             )
+        }
+        if (focused) {
+            Box(Modifier.matchParentSize().border(3.dp, CB.blue, RoundedCornerShape(2.dp)))
         }
     }
 }
