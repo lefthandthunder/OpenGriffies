@@ -36,6 +36,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -64,11 +66,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -883,31 +888,42 @@ fun CardCell(card: Card, onClick: () -> Unit) {
 fun ChatsScreen(model: AppModel, onOpen: (Conversation) -> Unit, onOpenProfile: (Card) -> Unit) {
     var filter by rememberSaveable { mutableStateOf(InboxFilter.All) }
     var showFilters by remember { mutableStateOf(false) }
+    val list = model.conversations.filter(filter::includes)
+    val listState = rememberLazyListState()
+    val scrollScope = rememberCoroutineScope()
+    val filterLabel = stringResource(filter.label)
     Column(Modifier.fillMaxSize().background(CB.background)) {
         TopAppBar(
-            title = { Text("Chats", fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }) },
+            title = { Text(stringResource(R.string.inbox_title), fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() }) },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = CB.background, titleContentColor = CB.text),
             actions = {
+                if (list.size > 12) {
+                    IconButton(onClick = { scrollScope.launch { listState.scrollToItem(0) } }) {
+                        Icon(painterResource(R.drawable.ic_scroll_newest), contentDescription = stringResource(R.string.inbox_scroll_newest), tint = CB.blue)
+                    }
+                }
                 Box {
-                    TextButton(onClick = { showFilters = true }) {
-                        Text(filter.label)
+                    IconButton(onClick = { showFilters = true }, modifier = Modifier.semantics { stateDescription = filterLabel }) {
+                        Icon(Icons.Default.List, contentDescription = stringResource(R.string.inbox_filter), tint = CB.blue)
                     }
                     DropdownMenu(expanded = showFilters, onDismissRequest = { showFilters = false }) {
                         InboxFilter.entries.forEach { option ->
                             DropdownMenuItem(
-                                text = { Text(option.label) },
+                                text = { Text(stringResource(option.label)) },
+                                trailingIcon = if (option == filter) {
+                                    { Icon(Icons.Default.Check, contentDescription = null) }
+                                } else null,
                                 onClick = { filter = option; showFilters = false },
                             )
                         }
                     }
                 }
                 IconButton(onClick = { model.refreshChats() }, enabled = !model.loadingChats) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Refresh chats", tint = CB.blue)
+                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.inbox_refresh), tint = CB.blue)
                 }
             },
         )
         WarningBanner(model.chatWarnings)
-        val list = model.conversations.filter(filter::includes)
         when {
             model.conversations.isEmpty() && model.loadingChats -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -917,7 +933,7 @@ fun ChatsScreen(model: AppModel, onOpen: (Conversation) -> Unit, onOpenProfile: 
             model.conversations.isEmpty() -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        "No chats yet.\nMessages from Sniffies and Grindr show up here.",
+                        stringResource(R.string.inbox_empty),
                         color = CB.muted,
                         textAlign = TextAlign.Center,
                     )
@@ -926,13 +942,13 @@ fun ChatsScreen(model: AppModel, onOpen: (Conversation) -> Unit, onOpenProfile: 
             list.isEmpty() -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (filter == InboxFilter.Unread) "No unread chats" else "No online chats", color = CB.muted)
-                        TextButton(onClick = { filter = InboxFilter.All }) { Text("Show all chats") }
+                        Text(stringResource(if (filter == InboxFilter.Unread) R.string.inbox_empty_unread else R.string.inbox_empty_online), color = CB.muted)
+                        TextButton(onClick = { filter = InboxFilter.All }) { Text(stringResource(R.string.inbox_show_all)) }
                     }
                 }
             }
             else -> {
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize(), state = listState) {
                     items(list, key = { "${it.source}:${it.conversationId}" }) { convo ->
                         ConversationRow(convo, onClick = { onOpen(convo) }, onOpenProfile = { onOpenProfile(model.cardFor(convo)) })
                     }
@@ -942,8 +958,8 @@ fun ChatsScreen(model: AppModel, onOpen: (Conversation) -> Unit, onOpenProfile: 
     }
 }
 
-private enum class InboxFilter(val label: String) {
-    All("All chats"), Unread("Unread"), Online("Online");
+private enum class InboxFilter(val label: Int) {
+    All(R.string.inbox_all), Unread(R.string.inbox_unread), Online(R.string.inbox_online);
 
     fun includes(conversation: Conversation): Boolean = when (this) {
         All -> true
@@ -954,11 +970,16 @@ private enum class InboxFilter(val label: String) {
 
 @Composable
 fun ConversationRow(convo: Conversation, onClick: () -> Unit, onOpenProfile: (() -> Unit)? = null) {
+    var focused by remember { mutableStateOf(false) }
+    val onlineLabel = stringResource(R.string.inbox_online)
+    val focusOutline = if (focused) Modifier.border(2.dp, CB.blue, RoundedCornerShape(8.dp)) else Modifier
     Row(
         Modifier
             .fillMaxWidth()
+            .then(focusOutline)
+            .onFocusChanged { focused = it.hasFocus }
             .clickable { onClick() }
-            .semantics { if (convo.online) stateDescription = "Online" }
+            .semantics { if (convo.online) stateDescription = onlineLabel }
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -984,7 +1005,8 @@ fun ConversationRow(convo: Conversation, onClick: () -> Unit, onOpenProfile: (()
                 Text(timeAgo(convo.lastAt), color = CB.muted, fontSize = 12.sp)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val preview = (if (convo.mine) "You: " else "") + convo.preview.ifEmpty { "…" }
+                val snippet = convo.preview.ifEmpty { "…" }
+                val preview = if (convo.mine) stringResource(R.string.inbox_own_preview, snippet) else snippet
                 Text(
                     preview,
                     color = if (convo.unread > 0) CB.text else CB.muted,
@@ -993,6 +1015,7 @@ fun ConversationRow(convo: Conversation, onClick: () -> Unit, onOpenProfile: (()
                     modifier = Modifier.weight(1f),
                 )
                 if (convo.unread > 0) {
+                    val unreadLabel = pluralStringResource(R.plurals.inbox_unread_count, convo.unread, convo.unread)
                     Text(
                         convo.unread.toString(),
                         color = CB.ink,
@@ -1002,7 +1025,7 @@ fun ConversationRow(convo: Conversation, onClick: () -> Unit, onOpenProfile: (()
                             .clip(RoundedCornerShape(50))
                             .background(CB.blue)
                             .padding(horizontal = 7.dp, vertical = 2.dp)
-                            .clearAndSetSemantics { contentDescription = "${convo.unread} unread messages" },
+                            .clearAndSetSemantics { contentDescription = unreadLabel },
                     )
                 }
             }

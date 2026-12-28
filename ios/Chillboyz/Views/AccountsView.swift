@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WidgetKit
 
 struct AccountsView: View {
@@ -139,6 +140,8 @@ struct AccountsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
                 .background(Color.cbCard, in: RoundedRectangle(cornerRadius: 14))
+
+                DiscreetIconSettings()
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Widgets and chat markers").font(.headline)
@@ -555,5 +558,55 @@ struct SignInCard: View {
         error = nil
         password = ""
         Task { await model.cancelGrindrVerification() }
+    }
+}
+
+/// Changes the Home Screen artwork only. The system still shows the app name.
+private struct DiscreetIconSettings: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var currentIcon: String?
+    @State private var changingIcon = false
+    @State private var changeFailed = false
+    private let discreetIcon = "DiscreetIcon"
+
+    var body: some View {
+        if UIApplication.shared.supportsAlternateIcons {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Home Screen icon").font(.headline)
+                Text("Use a neutral icon without changing the app name or notifications.")
+                    .font(.footnote)
+                    .foregroundStyle(Color.cbMuted)
+                Button(currentIcon == discreetIcon ? "Restore original icon" : "Use neutral icon") {
+                    changeIcon(to: currentIcon == discreetIcon ? nil : discreetIcon)
+                }
+                .buttonStyle(.bordered)
+                .disabled(changingIcon)
+                if changeFailed {
+                    Text("The icon couldn’t be changed. Try again from the app.")
+                        .font(.footnote)
+                        .foregroundStyle(Color.cbDanger)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+            .background(Color.cbCard, in: RoundedRectangle(cornerRadius: 14))
+            .onAppear { currentIcon = UIApplication.shared.alternateIconName }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { currentIcon = UIApplication.shared.alternateIconName }
+            }
+        }
+    }
+
+    private func changeIcon(to name: String?) {
+        changingIcon = true
+        changeFailed = false
+        UIApplication.shared.setAlternateIconName(name) { error in
+            let failed = error != nil
+            Task { @MainActor in
+                currentIcon = UIApplication.shared.alternateIconName
+                changeFailed = failed
+                changingIcon = false
+            }
+        }
     }
 }

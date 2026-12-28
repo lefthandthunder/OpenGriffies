@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inbox_title">Discussions</string>
+    <string name="inbox_all">Toutes les discussions</string>
+    <string name="inbox_unread">Non lus</string>
+    <string name="inbox_online">En ligne</string>
+    <string name="inbox_filter">Filtrer les discussions</string>
+    <string name="inbox_refresh">Actualiser les discussions</string>
+    <string name="inbox_scroll_newest">Aller à la discussion la plus récente</string>
+    <string name="inbox_empty">Aucune discussion pour le moment.\nLes messages de Sniffies et Grindr s’affichent ici.</string>
+    <string name="inbox_empty_unread">Aucune discussion non lue</string>
+    <string name="inbox_empty_online">Aucun contact en ligne</string>
+    <string name="inbox_show_all">Afficher toutes les discussions</string>
+    <string name="inbox_own_preview">Vous : %1$s</string>
+    <plurals name="inbox_unread_count">
+        <item quantity="one">%d message non lu</item>
+        <item quantity="other">%d messages non lus</item>
+    </plurals>
+</resources>

@@ -6,10 +6,20 @@ struct ChatsView: View {
     @StateObject private var router = Router()
     @State private var filter: InboxFilter = .all
 
-    private enum InboxFilter: String, CaseIterable {
-        case all = "All chats"
-        case unread = "Unread"
-        case online = "Online"
+    private enum InboxFilter: CaseIterable {
+        case all, unread, online
+
+        var label: LocalizedStringKey {
+            switch self {
+            case .all: return "All chats"
+            case .unread: return "Unread"
+            case .online: return "Online"
+            }
+        }
+
+        var emptyMessage: LocalizedStringKey {
+            self == .unread ? "No unread chats" : "No online chats"
+        }
 
         func includes(_ conversation: Conversation) -> Bool {
             switch self {
@@ -26,74 +36,83 @@ struct ChatsView: View {
 
     var body: some View {
         NavigationStack(path: $router.path) {
-            List {
-                if !model.chatWarnings.isEmpty {
-                    WarningBanner(lines: model.chatWarnings)
-                        .listRowBackground(Color.clear)
-                }
-                ForEach(filteredConversations, id: \.inboxID) { convo in
-                    HStack(spacing: 12) {
-                        // Tap the photo to open that person's profile.
-                        Button {
-                            router.openProfile(model.card(for: convo))
-                        } label: {
-                            RemoteImage(urls: convo.photo, eyeSize: 22)
-                                .frame(width: 52, height: 52)
-                                .clipShape(Circle())
-                                .contentShape(Circle())
-                                .overlay(Circle().stroke(Color.of(convo.source), lineWidth: 2))
-                        }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("Open profile for \(target(for: convo).title)")
-                        NavigationLink(value: Route.chat(target(for: convo))) {
-                            ConversationRow(convo: convo)
-                        }
-                        .buttonStyle(.plain)
+            ScrollViewReader { proxy in
+                List {
+                    if !model.chatWarnings.isEmpty {
+                        WarningBanner(lines: model.chatWarnings)
+                            .listRowBackground(Color.clear)
                     }
-                    .listRowBackground(Color.cbBackground)
-                }
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .background(Color.cbBackground)
-            .overlay {
-                if model.conversations.isEmpty {
-                    if model.loadingChats {
-                        ProgressView()
-                    } else {
-                        ContentUnavailableView("No chats yet", systemImage: "bubble.left.and.bubble.right",
-                                               description: Text("Messages from Sniffies and Grindr show up here."))
-                    }
-                } else if filteredConversations.isEmpty {
-                    VStack(spacing: 12) {
-                        Label(filter == .unread ? "No unread chats" : "No online chats", systemImage: "line.3.horizontal.decrease.circle")
-                            .foregroundStyle(Color.cbMuted)
-                        Button("Show all chats") { filter = .all }
-                    }
-                }
-            }
-            .refreshable { await model.refreshChats() }
-            .navigationTitle("Chats")
-            .inlineTitle()
-            .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    if voiceOverEnabled {
-                        Button("Refresh chats", systemImage: "arrow.clockwise") {
-                            Task { await model.refreshChats() }
-                        }
-                        .disabled(model.loadingChats)
-                    }
-                    Menu {
-                        Picker("Chat filter", selection: $filter) {
-                            ForEach(InboxFilter.allCases, id: \.self) { filter in
-                                Text(filter.rawValue).tag(filter)
+                    ForEach(filteredConversations, id: \.inboxID) { convo in
+                        HStack(spacing: 12) {
+                            // Tap the photo to open that person's profile.
+                            Button {
+                                router.openProfile(model.card(for: convo))
+                            } label: {
+                                RemoteImage(urls: convo.photo, eyeSize: 22)
+                                    .frame(width: 52, height: 52)
+                                    .clipShape(Circle())
+                                    .contentShape(Circle())
+                                    .overlay(Circle().stroke(Color.of(convo.source), lineWidth: 2))
                             }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Open profile for \(target(for: convo).title)")
+                            NavigationLink(value: Route.chat(target(for: convo))) {
+                                ConversationRow(convo: convo)
+                            }
+                            .buttonStyle(.plain)
                         }
-                    } label: {
-                        Image(systemName: filter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                        .id(convo.inboxID)
+                        .listRowBackground(Color.cbBackground)
                     }
-                    .accessibilityLabel("Filter chats")
-                    .accessibilityValue(filter.rawValue)
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .background(Color.cbBackground)
+                .overlay {
+                    if model.conversations.isEmpty {
+                        if model.loadingChats {
+                            ProgressView()
+                        } else {
+                            ContentUnavailableView("No chats yet", systemImage: "bubble.left.and.bubble.right",
+                                                   description: Text("Messages from Sniffies and Grindr show up here."))
+                        }
+                    } else if filteredConversations.isEmpty {
+                        VStack(spacing: 12) {
+                            Label(filter.emptyMessage, systemImage: "line.3.horizontal.decrease.circle")
+                                .foregroundStyle(Color.cbMuted)
+                            Button("Show all chats") { filter = .all }
+                        }
+                    }
+                }
+                .refreshable { await model.refreshChats() }
+                .navigationTitle("Chats")
+                .inlineTitle()
+                .toolbar {
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        if filteredConversations.count > 12, let first = filteredConversations.first {
+                            Button("Scroll to newest chat", systemImage: "arrow.up.to.line") {
+                                proxy.scrollTo(first.inboxID, anchor: .top)
+                            }
+                            .keyboardShortcut(.upArrow, modifiers: [.command, .shift])
+                        }
+                        if voiceOverEnabled {
+                            Button("Refresh chats", systemImage: "arrow.clockwise") {
+                                Task { await model.refreshChats() }
+                            }
+                            .disabled(model.loadingChats)
+                        }
+                        Menu {
+                            Picker("Chat filter", selection: $filter) {
+                                ForEach(InboxFilter.allCases, id: \.self) { filter in
+                                    Text(filter.label).tag(filter)
+                                }
+                            }
+                        } label: {
+                            Image(systemName: filter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                        }
+                        .accessibilityLabel("Filter chats")
+                        .accessibilityValue(Text(filter.label))
+                    }
                 }
             }
             .routeDestinations()
@@ -145,7 +164,8 @@ struct ConversationRow: View {
                 }
             }
             HStack {
-                Text((convo.mine ? "You: " : "") + convo.preview.ifEmpty("…"))
+                let snippet = convo.preview.ifEmpty("…")
+                (convo.mine ? Text("You: \(snippet)") : Text(verbatim: snippet))
                     .font(.subheadline)
                     .foregroundStyle(convo.unread > 0 ? Color.cbText : Color.cbMuted)
                     .lineLimit(1)
@@ -163,7 +183,7 @@ struct ConversationRow: View {
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(convo.online ? "Online" : "")
+        .accessibilityValue(convo.online ? Text("Online") : Text(verbatim: ""))
     }
 
     private var title: String {
