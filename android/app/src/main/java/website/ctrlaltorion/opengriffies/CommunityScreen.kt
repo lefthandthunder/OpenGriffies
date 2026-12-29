@@ -210,8 +210,8 @@ fun CommunityScreen(
                 model.sendDrawerPhotoToCommunity(photo, draft, generation)
                 draft = ""
             },
-            onNew = { uri, _ ->
-                model.sendCommunityPhoto(context, uri, draft, generation)
+            onNew = { bytes, _ ->
+                model.sendCommunityPhotoBytes(bytes, draft, generation)
                 draft = ""
             },
             onClose = { showDrawer = false },

@@ -1475,10 +1475,10 @@ fun ChatScreen(
                         sending = false
                     }
                 },
-                onNew = { uri, takenOnGrindr ->
+                onNew = { bytes, takenOnGrindr ->
                     sending = true
                     try {
-                        val convoId = model.sendPhoto(context, uri, target, takenOnGrindr)
+                        val convoId = model.sendPhotoBytes(bytes, target, takenOnGrindr)
                         if (target.conversationId == null && convoId != null) {
                             target = target.copy(conversationId = convoId)
                         } else {

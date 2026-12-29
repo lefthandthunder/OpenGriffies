@@ -1874,6 +1874,13 @@ class AppModel(context: Context) {
         if (generation == sniffiesInboxGeneration) refreshCommunitySuspend()
     }
 
+    suspend fun sendCommunityPhotoBytes(data: ByteArray, caption: String, generation: Long) {
+        if (generation != sniffiesInboxGeneration) throw ApiError(409, "Sniffies session changed. Reopen this view.")
+        val jpeg = ImagePrep.jpeg(data)
+        communitySender().sendCommunityPhoto(jpeg, caption)
+        if (generation == sniffiesInboxGeneration) refreshCommunitySuspend()
+    }
+
     suspend fun sendDrawerPhotoToCommunity(photo: DrawerPhoto, caption: String, generation: Long) {
         if (generation != sniffiesInboxGeneration) throw ApiError(409, "Sniffies session changed. Reopen this view.")
         if (photo.source == Source.sniffies && photo.sniffiesGeneration != null && photo.sniffiesGeneration != sniffiesInboxGeneration) {

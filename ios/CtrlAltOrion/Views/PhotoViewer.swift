@@ -113,9 +113,11 @@ struct PhotoDrawerView: View {
     @State private var photos: [DrawerPhoto] = []
     @State private var loading = true
     @State private var busy = false
-    @State private var takenOnGrindr = false
     @State private var error: String?
     @State private var showPicker = false
+    @State private var pendingCrop: Data?
+    @State private var cropInput: CropInput?
+    @State private var sentFromCrop = false
 
     private let columns = [GridItem(.adaptive(minimum: 88), spacing: 8)]
 
@@ -164,22 +166,11 @@ struct PhotoDrawerView: View {
                             }
                         }
                     }
-                    if takenOnGrindrAvailable {
-                        Toggle(isOn: $takenOnGrindr) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Taken on Grindr").font(.subheadline.bold())
-                                Text("Adds the timestamp stamp. The photo looks just taken.")
-                                    .font(.caption)
-                                    .foregroundStyle(Color.cbMuted)
-                            }
-                        }
-                        .disabled(busy)
-                    }
                     Button {
                         error = nil
                         showPicker = true
                     } label: {
-                        Label(busy ? "Sending…" : "New photo", systemImage: "photo.badge.plus")
+                        Label("New photo", systemImage: "photo.badge.plus")
                             .font(.headline)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
@@ -199,11 +190,32 @@ struct PhotoDrawerView: View {
                 }
             }
             .task { await load() }
-            .sheet(isPresented: $showPicker) {
+            .sheet(isPresented: $showPicker, onDismiss: {
+                if let data = pendingCrop {
+                    pendingCrop = nil
+                    cropInput = CropInput(data: data)
+                }
+            }) {
                 PhotoPicker { data in
-                    Task { await sendNew(data) }
+                    pendingCrop = data
+                    showPicker = false
                 }
                 .ignoresSafeArea()
+            }
+            .fullScreenCover(item: $cropInput, onDismiss: {
+                if sentFromCrop {
+                    sentFromCrop = false
+                    dismiss()
+                }
+            }) { input in
+                PhotoCropView(
+                    data: input.data,
+                    takenOnGrindrAvailable: takenOnGrindrAvailable,
+                    onSend: { data, stamp in
+                        try await onNew(data, stamp)
+                        sentFromCrop = true
+                    }
+                )
             }
         }
     }
@@ -229,15 +241,165 @@ struct PhotoDrawerView: View {
         }
     }
 
-    private func sendNew(_ data: Data) async {
-        guard !busy else { return }
-        busy = true
+}
+
+/// Identifiable wrapper so a picked photo opens the crop screen.
+struct CropInput: Identifiable {
+    let id = UUID()
+    let data: Data
+}
+
+/// Crop a new photo before sending it. The Taken on Grindr switch sits here too.
+struct PhotoCropView: View {
+    let data: Data
+    let takenOnGrindrAvailable: Bool
+    let onSend: (Data, Bool) async throws -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var image: UIImage?
+    @State private var zoom: CGFloat = 1
+    @State private var baseZoom: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var baseOffset: CGSize = .zero
+    @State private var stamp = false
+    @State private var sending = false
+    @State private var error: String?
+    @State private var side: CGFloat = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Crop photo")
+                    .font(.headline)
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .disabled(sending)
+            }
+            Text("Pinch to zoom. Drag to move the photo.")
+                .font(.caption)
+                .foregroundStyle(Color.cbMuted)
+            if let error {
+                Text(error)
+                    .font(.footnote)
+                    .foregroundStyle(Color.cbDanger)
+            }
+            GeometryReader { geo in
+                let s = min(geo.size.width, geo.size.height)
+                ZStack {
+                    Color.black
+                    if let image {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: s, height: s)
+                            .scaleEffect(zoom)
+                            .offset(offset)
+                    } else if error == nil {
+                        ProgressView()
+                    }
+                }
+                .frame(width: s, height: s)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .contentShape(Rectangle())
+                .gesture(magnify(side: s))
+                .simultaneousGesture(drag(side: s))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onAppear { side = s }
+                .onChange(of: s) { _, value in side = value }
+            }
+            if takenOnGrindrAvailable {
+                Toggle(isOn: $stamp) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Taken on Grindr").font(.subheadline.bold())
+                        Text("Adds the timestamp stamp. The photo looks just taken.")
+                            .font(.caption)
+                            .foregroundStyle(Color.cbMuted)
+                    }
+                }
+                .disabled(sending)
+            }
+            Button {
+                Task { await send() }
+            } label: {
+                Text(sending ? "Sending…" : "Send")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(sending || image == nil || side <= 0)
+        }
+        .padding()
+        .background(Color.cbBackground.ignoresSafeArea())
+        .task {
+            guard image == nil else { return }
+            let raw = data
+            let loaded = await Task.detached(priority: .userInitiated) {
+                UIImage(data: raw).flatMap { ImagePrep.upright($0) }
+            }.value
+            if let loaded {
+                image = loaded
+            } else {
+                error = "That photo couldn't be read."
+            }
+        }
+    }
+
+    private var imgWidth: CGFloat { image?.size.width ?? 0 }
+    private var imgHeight: CGFloat { image?.size.height ?? 0 }
+
+    private func clamped(_ off: CGSize, zoom z: CGFloat, side s: CGFloat) -> CGSize {
+        guard imgWidth > 0, imgHeight > 0, s > 0 else { return off }
+        let k = (s / min(imgWidth, imgHeight)) * z
+        let maxX = max(0, (imgWidth * k - s) / 2)
+        let maxY = max(0, (imgHeight * k - s) / 2)
+        return CGSize(
+            width: min(max(off.width, -maxX), maxX),
+            height: min(max(off.height, -maxY), maxY)
+        )
+    }
+
+    private func magnify(side s: CGFloat) -> some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                let next = min(max(baseZoom * value.magnification, 1), 4)
+                zoom = next
+                offset = clamped(offset, zoom: next, side: s)
+            }
+            .onEnded { _ in
+                baseZoom = zoom
+                baseOffset = offset
+            }
+    }
+
+    private func drag(side s: CGFloat) -> some Gesture {
+        DragGesture()
+            .onChanged { value in
+                let move = CGSize(
+                    width: baseOffset.width + value.translation.width,
+                    height: baseOffset.height + value.translation.height
+                )
+                offset = clamped(move, zoom: zoom, side: s)
+            }
+            .onEnded { _ in
+                baseOffset = offset
+            }
+    }
+
+    private func send() async {
+        guard !sending, image != nil, side > 0 else { return }
+        sending = true
         error = nil
-        defer { busy = false }
+        defer { sending = false }
         do {
-            let stamp = takenOnGrindr
-            try await onNew(data, stamp)
-            takenOnGrindr = false
+            let raw = data
+            let z = zoom
+            let off = offset
+            let s = side
+            let cropped = try await Task.detached(priority: .userInitiated) {
+                try ImagePrep.cropSquare(raw, zoom: z, offset: off, viewSide: s)
+            }.value
+            try await onSend(cropped, stamp)
             dismiss()
         } catch {
             self.error = error.localizedDescription

@@ -33,7 +33,7 @@ We make these features available without a membership:
 - iOS widgets for recent chats and stats
 - Right Now posts, including the purple Hosting emblem and a Hosting badge on profiles
 - Albums that other profiles shared with you, with blurred previews for locked albums
-- A Taken on Grindr switch for new Grindr chat photos, so the photo gets the timestamp stamp
+- A Taken on Grindr switch in the crop screen for new Grindr chat photos, so the photo gets the timestamp stamp
 - Location spoofing
 
 ### Sniffies
@@ -49,6 +49,7 @@ We make these features available without a membership:
 
 ### Photos and profiles
 
+- Crop a new photo before sending it
 - Show all photos on a profile, plus photos the person sends in chat
 - A photo sent by a photoless profile becomes that profile's photo
 - Default silhouette for profiles without photos, with optional custom default photos from your gallery

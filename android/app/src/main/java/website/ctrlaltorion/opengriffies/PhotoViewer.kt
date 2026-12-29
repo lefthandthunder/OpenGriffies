@@ -1,8 +1,11 @@
 package website.ctrlaltorion.opengriffies
 
+import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -17,6 +20,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onSizeChanged
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -101,7 +109,7 @@ fun PhotoDrawerDialog(
     hint: String,
     takenOnGrindrAvailable: Boolean = false,
     onSaved: suspend (DrawerPhoto) -> Unit,
-    onNew: suspend (Uri, Boolean) -> Unit,
+    onNew: suspend (ByteArray, Boolean) -> Unit,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -109,22 +117,12 @@ fun PhotoDrawerDialog(
     var photos by remember { mutableStateOf<List<DrawerPhoto>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
-    var takenOnGrindr by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf<Uri?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
-            val stamp = takenOnGrindr
-            scope.launch {
-                busy = true
-                try {
-                    onNew(uri, stamp)
-                    takenOnGrindr = false
-                    onClose()
-                } catch (e: Exception) {
-                    error = e.message ?: "Could not send that photo."
-                }
-                busy = false
-            }
+            error = null
+            picked = uri
         }
     }
     LaunchedEffect(Unit) {
@@ -189,6 +187,119 @@ fun PhotoDrawerDialog(
                     }
                 }
             }
+            Button(
+                onClick = { picker.launch("image/*") },
+                enabled = !busy,
+                colors = ButtonDefaults.buttonColors(containerColor = CB.blue, contentColor = CB.ink),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            ) {
+                Text("New photo", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+    picked?.let { uri ->
+        PhotoCropDialog(
+            context = context,
+            uri = uri,
+            takenOnGrindrAvailable = takenOnGrindrAvailable,
+            onSend = { bytes, stamp ->
+                busy = true
+                error = null
+                try {
+                    onNew(bytes, stamp)
+                    picked = null
+                    onClose()
+                } catch (e: Exception) {
+                    error = e.message ?: "Could not send that photo."
+                    throw e
+                } finally {
+                    busy = false
+                }
+            },
+            onCancel = { if (!busy) picked = null },
+        )
+    }
+}
+
+/** Crop a new photo before sending it. The Taken on Grindr switch sits here too. */
+@Composable
+private fun PhotoCropDialog(
+    context: Context,
+    uri: Uri,
+    takenOnGrindrAvailable: Boolean,
+    onSend: suspend (ByteArray, Boolean) -> Unit,
+    onCancel: () -> Unit,
+) {
+    var raw by remember { mutableStateOf<ByteArray?>(null) }
+    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var sidePx by remember { mutableStateOf(0f) }
+    var zoom by remember { mutableStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    var stamp by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(uri) {
+        try {
+            val loaded = withContext(Dispatchers.IO) {
+                val bytes = ImagePrep.read(context, uri)
+                bytes to ImagePrep.upright(bytes)
+            }
+            raw = loaded.first
+            bitmap = loaded.second
+        } catch (e: Exception) {
+            error = e.message ?: "That photo couldn't be read."
+        }
+    }
+    val transform = rememberTransformableState { zoomChange, panChange, _ ->
+        val next = (zoom * zoomChange).coerceIn(1f, 4f)
+        zoom = next
+        val img = bitmap
+        if (img == null || sidePx <= 0f) {
+            offset = offset + panChange
+        } else {
+            val move = offset + panChange
+            val k = (sidePx / minOf(img.width, img.height).toFloat()) * next
+            val maxX = maxOf(0f, (img.width * k - sidePx) / 2f)
+            val maxY = maxOf(0f, (img.height * k - sidePx) / 2f)
+            offset = Offset(move.x.coerceIn(-maxX, maxX), move.y.coerceIn(-maxY, maxY))
+        }
+    }
+    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(CB.background).padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Crop photo", color = CB.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = onCancel, enabled = !busy) { Text("Cancel") }
+            }
+            Text("Pinch to zoom. Drag to move the photo.", color = CB.muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp))
+            error?.let { Text(it, color = CB.danger, fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp)) }
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                val img = bitmap
+                if (img == null) {
+                    if (error == null) CircularProgressIndicator(color = CB.blue)
+                } else {
+                    Box(
+                        Modifier
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.Black)
+                            .onSizeChanged { sidePx = minOf(it.width, it.height).toFloat() }
+                            .transformable(transform),
+                    ) {
+                        Image(
+                            bitmap = img.asImageBitmap(),
+                            contentDescription = "Photo to crop",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize().graphicsLayer {
+                                scaleX = zoom
+                                scaleY = zoom
+                                translationX = offset.x
+                                translationY = offset.y
+                            },
+                        )
+                    }
+                }
+            }
             if (takenOnGrindrAvailable) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -198,16 +309,35 @@ fun PhotoDrawerDialog(
                         Text("Taken on Grindr", color = CB.text, fontWeight = FontWeight.Bold)
                         Text("Adds the timestamp stamp. The photo looks just taken.", color = CB.muted, fontSize = 12.sp)
                     }
-                    Switch(checked = takenOnGrindr, onCheckedChange = { takenOnGrindr = it }, enabled = !busy)
+                    Switch(checked = stamp, onCheckedChange = { stamp = it }, enabled = !busy)
                 }
             }
             Button(
-                onClick = { picker.launch("image/*") },
-                enabled = !busy,
+                onClick = {
+                    val bytes = raw ?: return@Button
+                    val side = sidePx
+                    if (side <= 0f) return@Button
+                    val z = zoom
+                    val off = offset
+                    scope.launch {
+                        busy = true
+                        error = null
+                        try {
+                            val cropped = withContext(Dispatchers.IO) {
+                                ImagePrep.cropSquare(bytes, z, off.x, off.y, side)
+                            }
+                            onSend(cropped, stamp)
+                        } catch (e: Exception) {
+                            error = e.message ?: "Could not send that photo."
+                        }
+                        busy = false
+                    }
+                },
+                enabled = !busy && bitmap != null,
                 colors = ButtonDefaults.buttonColors(containerColor = CB.blue, contentColor = CB.ink),
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             ) {
-                Text(if (busy) "Sending…" else "New photo", fontWeight = FontWeight.Bold)
+                Text(if (busy) "Sending…" else "Send", fontWeight = FontWeight.Bold)
             }
         }
     }

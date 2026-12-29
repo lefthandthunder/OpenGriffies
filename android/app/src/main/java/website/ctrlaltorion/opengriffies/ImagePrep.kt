@@ -86,6 +86,38 @@ object ImagePrep {
     fun jpeg(context: Context, uri: Uri, maxSide: Int = 2048, quality: Int = 85): ByteArray =
         jpeg(readUri(context, uri), maxSide, quality)
 
+    /** Raw bytes for a picked photo, so the crop screen can read it once. */
+    fun read(context: Context, uri: Uri): ByteArray = readUri(context, uri)
+
+    /** The photo turned upright, ready to show on the crop screen. */
+    fun upright(data: ByteArray): Bitmap = decodeBytes(data)
+
+    /**
+     * Square crop of the photo as it sits in the crop frame.
+     * [zoom] 1 fills the square with the photo. [offsetX] and [offsetY] are
+     * the photo's shift from the centre, in view pixels.
+     */
+    fun cropSquare(data: ByteArray, zoom: Float, offsetX: Float, offsetY: Float, viewSide: Float, side: Int = 1024): ByteArray {
+        val source = decodeBytes(data)
+        val w = source.width.toFloat()
+        val h = source.height.toFloat()
+        val k = (viewSide / minOf(w, h)) * maxOf(zoom, 1f)
+        val cropSide = viewSide / k
+        val x0 = (w / 2f - (viewSide / 2f + offsetX) / k).coerceIn(0f, maxOf(0f, w - cropSide))
+        val y0 = (h / 2f - (viewSide / 2f + offsetY) / k).coerceIn(0f, maxOf(0f, h - cropSide))
+        val cw = minOf(cropSide, w).toInt().coerceAtLeast(1)
+        val ch = minOf(cropSide, h).toInt().coerceAtLeast(1)
+        val cx = x0.toInt().coerceIn(0, maxOf(0, source.width - cw))
+        val cy = y0.toInt().coerceIn(0, maxOf(0, source.height - ch))
+        val cropped = Bitmap.createBitmap(source, cx, cy, cw, ch)
+        val scaled = Bitmap.createScaledBitmap(cropped, side, side, true)
+        val out = ByteArrayOutputStream()
+        if (!scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)) {
+            throw ApiError(400, "That photo couldn't be prepared.")
+        }
+        return out.toByteArray()
+    }
+
     fun thumbnail(context: Context, uri: Uri, side: Int = 120): ByteArray =
         thumbnail(readUri(context, uri), side)
 }
