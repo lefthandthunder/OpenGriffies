@@ -229,6 +229,7 @@ private fun CommunityRow(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val hared = model.isHared(post.author, Source.sniffies)
+    val myColor = model.accountColor(model.communityAccountKey)
     var menu by remember { mutableStateOf(false) }
     val openProfile = { onOpenCard(model.cardFor(post)) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (post.mine) Arrangement.End else Arrangement.Start) {
@@ -258,7 +259,7 @@ private fun CommunityRow(
                     fontSize = 14.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
-                        .background(if (post.mine) CB.blue else CB.card)
+                        .background(if (post.mine) myColor else CB.card)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             } else if (post.deleted) {

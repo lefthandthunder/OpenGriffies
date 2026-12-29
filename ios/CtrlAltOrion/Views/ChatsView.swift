@@ -71,7 +71,7 @@ struct ChatsView: View {
                                     .frame(width: 52, height: 52)
                                     .clipShape(Circle())
                                     .contentShape(Circle())
-                                    .overlay(Circle().stroke(model.accountColor(convo.source == .sniffies ? (convo.accountKey.isEmpty ? nil : convo.accountKey) : nil), lineWidth: 2))
+                                    .overlay(Circle().stroke(model.accountColor(convo.source == .sniffies ? (convo.accountKey.isEmpty ? nil : convo.accountKey) : "grindr"), lineWidth: 2))
                             }
                             .buttonStyle(.borderless)
                             .focused($focusedAction, equals: .profile(convo.inboxID))
@@ -87,7 +87,7 @@ struct ChatsView: View {
                                 ConversationRow(
                                     convo: convo,
                                     pinned: isPinned(convo),
-                                    tint: model.accountColor(convo.source == .sniffies ? (convo.accountKey.isEmpty ? nil : convo.accountKey) : nil),
+                                    tint: model.accountColor(convo.source == .sniffies ? (convo.accountKey.isEmpty ? nil : convo.accountKey) : "grindr"),
                                     accountLabel: accountLabel(for: convo)
                                 )
                                     .frame(maxWidth: .infinity, alignment: .leading)

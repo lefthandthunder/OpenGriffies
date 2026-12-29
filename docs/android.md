@@ -85,7 +85,14 @@ Widgets show online names with the green glow, network logos (or plain text
 when logos are off), and unread badges. Tap a chat to open it in the app.
 
 Choose a neon-on-black widget theme in **Accounts → Widgets and chat markers**:
-Neon Cyan, Neon Pink, Neon Violet, Neon Lime or Neon Orange.
+Neon Cyan, Neon Pink, Neon Violet, Neon Lime, Neon Orange or **Custom color…**
+for any color you pick.
+
+Each Sniffies account and the Grindr account has its own color. Tap the color
+swatch and pick a preset or **Custom color…** for any color.
+
+The Community chat uses a Premium account for reading and posting when one is
+linked, even if a non-Premium account was added first.
 
 ## Privacy and storage
 

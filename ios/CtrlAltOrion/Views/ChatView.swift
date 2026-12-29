@@ -41,7 +41,7 @@ struct ChatView: View {
         if target.source == .sniffies {
             return model.accountColor(currentAccount?.key ?? target.accountKey)
         }
-        return model.accountColor(nil)
+        return model.accountColor("grindr")
     }
 
     private func cycleAccount() {

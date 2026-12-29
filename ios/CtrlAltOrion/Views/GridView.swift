@@ -176,7 +176,7 @@ struct CardCell: View {
                 .allowsHitTesting(false)
             }
             .overlay(alignment: .topLeading) {
-                SourceTag(source: card.source, tint: model.accountColor(card.accountKey.isEmpty ? nil : card.accountKey))
+                SourceTag(source: card.source, tint: model.accountColor(card.source == .grindr ? "grindr" : (card.accountKey.isEmpty ? nil : card.accountKey)))
                     .padding(5)
                     .allowsHitTesting(false)
             }

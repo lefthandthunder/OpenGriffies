@@ -88,10 +88,25 @@ object AccountPalette {
     private val defaults = listOf("blue", "orange", "green", "purple", "pink", "red", "yellow")
 
     fun of(id: String?): Entry = all.firstOrNull { it.id == id } ?: all.first()
-    fun color(id: String?): Color = of(id).color
+
+    fun isCustom(id: String?): Boolean = id != null && id.startsWith("#")
+
+    /** Any hex color (#RRGGBB) or a preset id. */
+    fun color(id: String?): Color {
+        if (isCustom(id)) {
+            val hex = id!!.removePrefix("#")
+            if (hex.length == 6) {
+                hex.toLongOrNull(16)?.let { return Color(0xFF000000 or it) }
+            }
+        }
+        return of(id).color
+    }
+
+    fun label(id: String?): String = if (isCustom(id)) "Custom" else of(id).label
 
     fun defaultId(key: String): String {
         if (key == "anon") return "teal"
+        if (key == "grindr") return "orange"
         val slot = key.removePrefix("s").toIntOrNull() ?: 1
         return defaults[(slot - 1).mod(defaults.size)]
     }

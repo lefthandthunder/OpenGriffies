@@ -6,6 +6,7 @@ import WidgetKit
 struct AccountsView: View {
     @EnvironmentObject private var model: AppModel
     @AppStorage(WidgetStyleKeys.theme, store: WidgetStore.defaults) private var widgetTheme = WidgetThemeChoice.cyan.rawValue
+    @AppStorage(WidgetStyleKeys.customColor, store: WidgetStore.defaults) private var widgetThemeCustom = "#00E5FF"
     @AppStorage(WidgetStyleKeys.networkLogos, store: WidgetStore.defaults) private var networkLogos = true
     @State private var showMap = false
     @AppStorage("privacyMode") private var privacyMode = false
@@ -121,9 +122,15 @@ struct AccountsView: View {
                         ForEach(WidgetThemeChoice.allCases) { choice in
                             Text(choice.label).tag(choice.rawValue)
                         }
+                        Text("Custom color").tag("custom")
                     }
                     .pickerStyle(.menu)
-                    Text((WidgetThemeChoice(rawValue: widgetTheme) ?? .cyan).detail)
+                    if widgetTheme == "custom" {
+                        ColorPicker("Custom widget color", selection: customThemeColor)
+                    }
+                    Text(widgetTheme == "custom"
+                         ? "Black with your custom neon color."
+                         : (WidgetThemeChoice(rawValue: widgetTheme) ?? .cyan).detail)
                         .font(.footnote)
                         .foregroundStyle(Color.cbMuted)
                     Toggle(isOn: $networkLogos) {
@@ -140,11 +147,12 @@ struct AccountsView: View {
                 .padding()
                 .background(Color.cbCard, in: RoundedRectangle(cornerRadius: 14))
                 .onAppear {
-                    if WidgetThemeChoice(rawValue: widgetTheme) == nil {
+                    if widgetTheme != "custom" && WidgetThemeChoice(rawValue: widgetTheme) == nil {
                         widgetTheme = WidgetThemeChoice.cyan.rawValue
                     }
                 }
                 .onChange(of: widgetTheme) { _, _ in WidgetCenter.shared.reloadAllTimelines() }
+                .onChange(of: widgetThemeCustom) { _, _ in WidgetCenter.shared.reloadAllTimelines() }
                 .onChange(of: networkLogos) { _, _ in WidgetCenter.shared.reloadAllTimelines() }
 
                 DefaultProfilePhotosSection()
@@ -277,6 +285,13 @@ struct AccountsView: View {
         .inlineTitle()
         .hideKeyboardButton()
         .sheet(isPresented: $showMap) { MapPickerView() }
+    }
+
+    private var customThemeColor: Binding<Color> {
+        Binding(
+            get: { Color(hexString: widgetThemeCustom) ?? Color(hex: 0x00E5FF) },
+            set: { newValue in widgetThemeCustom = newValue.hexString }
+        )
     }
 
     private var locationText: String {
@@ -420,6 +435,8 @@ private struct SniffiesAccountsSection: View {
 struct AccountColorPicker: View {
     @EnvironmentObject private var model: AppModel
     let accountKey: String
+    @State private var showCustom = false
+    @State private var customColor = Color(hex: 0x3EC6FF)
 
     var body: some View {
         let current = model.accountColorKey(accountKey)
@@ -430,6 +447,13 @@ struct AccountColorPicker: View {
                 } label: {
                     Label(item.name, systemImage: current == item.id ? "checkmark.circle.fill" : "circle.fill")
                 }
+            }
+            Divider()
+            Button {
+                customColor = AccountPalette.color(current)
+                showCustom = true
+            } label: {
+                Label("Custom color…", systemImage: "eyedropper")
             }
         } label: {
             HStack(spacing: 6) {
@@ -445,6 +469,32 @@ struct AccountColorPicker: View {
             .overlay(Capsule().stroke(Color.cbLine, lineWidth: 1))
         }
         .accessibilityLabel("Account color: \(AccountPalette.name(current))")
+        .sheet(isPresented: $showCustom) {
+            NavigationStack {
+                VStack(alignment: .leading, spacing: 16) {
+                    ColorPicker("Pick any color", selection: $customColor, supportsOpacity: false)
+                    Text("This color tints chats, avatar rings and network logos.")
+                        .font(.footnote)
+                        .foregroundStyle(Color.cbMuted)
+                    Spacer()
+                }
+                .padding()
+                .navigationTitle("Custom color")
+                .inlineTitle()
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { showCustom = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Use color") {
+                            model.setAccountColor(id: customColor.hexString, for: accountKey)
+                            showCustom = false
+                        }
+                    }
+                }
+            }
+            .presentationDetents([.height(240)])
+        }
     }
 }
 
@@ -703,6 +753,14 @@ struct SignInCard: View {
                 Text("Signed in as \(signedInAs)")
                     .font(.subheadline)
                     .foregroundStyle(Color.cbMuted)
+                if source == .grindr {
+                    HStack(spacing: 8) {
+                        Circle().fill(model.accountColor("grindr")).frame(width: 12, height: 12)
+                        Text("Profile color").font(.subheadline)
+                        Spacer()
+                        AccountColorPicker(accountKey: "grindr")
+                    }
+                }
                 HStack {
                     if source == .sniffies {
                         NavigationLink {

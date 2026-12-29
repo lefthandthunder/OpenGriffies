@@ -25,6 +25,22 @@ extension Color {
         )
     }
 
+    /// Any hex color string, with or without the leading #.
+    init?(hexString: String) {
+        var raw = hexString.trimmingCharacters(in: .whitespacesAndNewlines)
+        if raw.hasPrefix("#") { raw.removeFirst() }
+        guard raw.count == 6, let value = UInt32(raw, radix: 16) else { return nil }
+        self.init(hex: value)
+    }
+
+    /// The color as #RRGGBB.
+    var hexString: String {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        UIColor(self).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        return String(format: "#%02X%02X%02X",
+                      Int((red * 255).rounded()), Int((green * 255).rounded()), Int((blue * 255).rounded()))
+    }
+
     private static func adaptiveContrast(standard: UInt32, increased: UInt32) -> Color {
         #if canImport(UIKit)
         return Color(uiColor: UIColor { traits in
@@ -67,12 +83,15 @@ struct AccountPalette {
     /// Text color that stays readable on every palette color.
     static let ink = Color(hex: 0x0B1A2E)
 
+    /// Any hex color (#RRGGBB) or a preset id.
     static func color(_ id: String?) -> Color {
-        all.first { $0.id == id }?.color ?? all[0].color
+        if let id, id.hasPrefix("#"), let custom = Color(hexString: id) { return custom }
+        return all.first { $0.id == id }?.color ?? all[0].color
     }
 
     static func name(_ id: String?) -> String {
-        all.first { $0.id == id }?.name ?? all[0].name
+        if let id, id.hasPrefix("#") { return "Custom" }
+        return all.first { $0.id == id }?.name ?? all[0].name
     }
 
     static func defaultID(for key: String) -> String {

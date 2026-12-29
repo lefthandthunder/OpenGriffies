@@ -113,15 +113,24 @@ struct WidgetStyleIntent: WidgetConfigurationIntent {
 struct WidgetStyle {
     let theme: WidgetThemeChoice
     let showLogos: Bool
+    /// #RRGGBB when the app setting is a custom color.
+    let customHex: String?
 
     init(_ intent: WidgetStyleIntent) {
         let defaults = WidgetStore.defaults
-        theme = intent.theme.choice() ?? WidgetStyleKeys.themeChoice(defaults)
+        if let chosen = intent.theme.choice() {
+            theme = chosen
+            customHex = nil
+        } else {
+            theme = WidgetStyleKeys.themeChoice(defaults)
+            customHex = WidgetStyleKeys.customHex(defaults)
+        }
         showLogos = WidgetStyleKeys.networkLogosOn(defaults)
     }
 
     init(theme: WidgetThemeChoice = .cyan, showLogos: Bool = true) {
         self.theme = theme
         self.showLogos = showLogos
+        self.customHex = nil
     }
 }

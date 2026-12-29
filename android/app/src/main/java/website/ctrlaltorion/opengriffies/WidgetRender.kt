@@ -18,7 +18,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** One of the five neon-on-black widget colour themes. */
+/** One neon-on-black widget colour theme, preset or a custom colour. */
 data class WidgetPalette(
     val bgRes: Int,
     val rowRes: Int,
@@ -27,12 +27,29 @@ data class WidgetPalette(
     val accent2: Int,
     val text: Int,
     val muted: Int,
+    val custom: Boolean = false,
 )
 
 private val NEON_TEXT = Color.rgb(0xF4, 0xF8, 0xFF)
 private val NEON_MUTED = Color.rgb(0x9F, 0xB6, 0xC9)
 
-fun paletteFor(key: String): WidgetPalette = when (key) {
+fun paletteFor(key: String): WidgetPalette {
+    if (key.startsWith("#")) {
+        val accent = try {
+            Color.parseColor(key)
+        } catch (e: Exception) {
+            Color.rgb(0x00, 0xE5, 0xFF)
+        }
+        val hsv = FloatArray(3)
+        Color.colorToHSV(accent, hsv)
+        hsv[0] = (hsv[0] + 180f) % 360f
+        val accent2 = Color.HSVToColor(hsv)
+        return WidgetPalette(
+            R.drawable.widget_bg_neon_custom, R.drawable.widget_row_neon_custom, R.drawable.widget_badge_neon_custom,
+            accent, accent2, NEON_TEXT, NEON_MUTED, custom = true,
+        )
+    }
+    return when (key) {
     "pink" -> WidgetPalette(
         R.drawable.widget_bg_neon_pink, R.drawable.widget_row_neon_pink, R.drawable.widget_badge_neon_pink,
         Color.rgb(0xFF, 0x2B, 0xD6), Color.rgb(0x00, 0xE5, 0xFF), NEON_TEXT, NEON_MUTED,
@@ -53,6 +70,7 @@ fun paletteFor(key: String): WidgetPalette = when (key) {
         R.drawable.widget_bg_neon_cyan, R.drawable.widget_row_neon_cyan, R.drawable.widget_badge_neon_cyan,
         Color.rgb(0x00, 0xE5, 0xFF), Color.rgb(0xFF, 0x2B, 0xD6), NEON_TEXT, NEON_MUTED,
     )
+    }
 }
 
 /** Builds RemoteViews for each home screen widget from the saved snapshot. */
@@ -227,7 +245,11 @@ object WidgetRender {
         if (unread > 0) {
             row.setViewVisibility(R.id.row_unread, View.VISIBLE)
             row.setTextViewText(R.id.row_unread, if (unread > 99) "99+" else unread.toString())
-            row.setInt(R.id.row_unread, "setBackgroundResource", palette.badgeRes)
+            if (palette.custom) {
+                row.setInt(R.id.row_unread, "setBackgroundColor", palette.accent)
+            } else {
+                row.setInt(R.id.row_unread, "setBackgroundResource", palette.badgeRes)
+            }
             row.setTextColor(R.id.row_unread, Color.rgb(0x0B, 0x0B, 0x0B))
         } else {
             row.setViewVisibility(R.id.row_unread, View.GONE)

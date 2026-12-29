@@ -123,7 +123,9 @@ class AppModel(context: Context) {
     fun accountColor(key: String?): Color = AccountPalette.color(accountColorKey(key))
 
     fun setAccountColor(key: String, colorId: String) {
-        if (AccountPalette.all.none { it.id == colorId }) return
+        val ok = AccountPalette.all.any { it.id == colorId } ||
+            (AccountPalette.isCustom(colorId) && colorId.length == 7 && colorId.drop(1).all { it.isDigit() || it.lowercaseChar() in 'a'..'f' })
+        if (!ok) return
         accountColors = accountColors + (key to colorId)
         val o = JSONObject()
         for ((k, v) in accountColors) o.put(k, v)
@@ -987,7 +989,7 @@ class AppModel(context: Context) {
 
     suspend fun refreshCommunitySuspend() {
         val generation = sniffiesInboxGeneration
-        val client = activeSniffies
+        val client = communityClient()
         if (!client.signedIn) {
             communityPosts = emptyList()
             communityWarnings = emptyList()
@@ -1014,11 +1016,32 @@ class AppModel(context: Context) {
         }
     }
 
+    /**
+     * The account used for the community chat: the primary account when it is
+     * Premium, else the first Premium account, else the primary account.
+     * Reading and posting use the same account, so a sent post shows at once.
+     */
+    val communityAccountKey: String?
+        get() {
+            val accounts = activeSniffiesAccounts()
+            val primaryKey = primarySniffiesKey
+            val picked = accounts.firstOrNull { it.first.key == primaryKey && it.first.premium }
+                ?: accounts.firstOrNull { it.first.premium }
+                ?: accounts.firstOrNull()
+            return picked?.first?.key
+        }
+
+    private fun communityClient(): SniffiesClient =
+        communityAccountKey?.let { sniffiesClientForKey(it) } ?: activeSniffies
+
     /** The account that posts in the community chat: a Premium linked account. */
     private fun communitySender(): SniffiesClient {
-        sniffiesClientForKey(primarySniffiesKey)?.takeIf { it.isPremium }?.let { return it }
-        return sniffiesClients.firstOrNull { it.signedIn && it.isPremium }
+        val accounts = activeSniffiesAccounts()
+        val primaryKey = primarySniffiesKey
+        val picked = accounts.firstOrNull { it.first.key == primaryKey && it.first.premium }
+            ?: accounts.firstOrNull { it.first.premium }
             ?: throw ApiError(403, "Community sending needs a Sniffies Premium account.")
+        return picked.second
     }
 
     suspend fun sendCommunity(text: String, generation: Long) {

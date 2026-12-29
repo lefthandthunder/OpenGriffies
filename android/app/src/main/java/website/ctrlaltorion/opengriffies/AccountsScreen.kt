@@ -27,6 +27,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,6 +54,7 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun AccountsScreen(
@@ -68,6 +70,7 @@ fun AccountsScreen(
     var testingAway by remember { mutableStateOf(false) }
     var providerMenu by remember { mutableStateOf(false) }
     var themeMenu by remember { mutableStateOf(false) }
+    var customThemeOpen by remember { mutableStateOf(false) }
     var anonymousSetup by remember { mutableStateOf(false) }
     var anonymousBusy by remember { mutableStateOf(false) }
     var anonymousMessage by remember { mutableStateOf<String?>(null) }
@@ -147,6 +150,10 @@ fun AccountsScreen(
         SniffiesAccountsSection(model, onEditProfile = onEditProfile)
         SignInCard(model, Source.grindr)
         if (model.grindrEmail != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Grindr profile color", color = CB.text, modifier = Modifier.weight(1f))
+                AccountColorPicker(model, "grindr")
+            }
             OutlinedButton(onClick = onViews, modifier = Modifier.fillMaxWidth()) { Text("Recent views (Grindr)") }
         }
 
@@ -325,15 +332,36 @@ fun AccountsScreen(
                             },
                         )
                     }
+                    DropdownMenuItem(
+                        text = { Text("Custom color…") },
+                        onClick = {
+                            themeMenu = false
+                            customThemeOpen = true
+                        },
+                    )
                 }
             }
+            if (customThemeOpen) {
+                AnyColorDialog(
+                    initial = previewColor(model.widgetTheme, 0xFF00E5FF),
+                    onPick = {
+                        model.updateWidgetTheme(it)
+                        customThemeOpen = false
+                    },
+                    onClose = { customThemeOpen = false },
+                )
+            }
             Text(
-                when (model.widgetTheme) {
-                    "pink" -> "Black with hot pink neon light."
-                    "violet" -> "Black with violet neon light."
-                    "lime" -> "Black with lime green neon light."
-                    "orange" -> "Black with orange neon light."
-                    else -> "Black with electric cyan neon light."
+                if (model.widgetTheme.startsWith("#")) {
+                    "Black with your custom neon color (${model.widgetTheme.uppercase()})."
+                } else {
+                    when (model.widgetTheme) {
+                        "pink" -> "Black with hot pink neon light."
+                        "violet" -> "Black with violet neon light."
+                        "lime" -> "Black with lime green neon light."
+                        "orange" -> "Black with orange neon light."
+                        else -> "Black with electric cyan neon light."
+                    }
                 },
                 color = CB.muted,
                 fontSize = 12.sp,
@@ -585,12 +613,14 @@ private fun SniffiesAccountsSection(model: AppModel, onEditProfile: (String) -> 
 @Composable
 private fun AccountColorPicker(model: AppModel, key: String) {
     var open by remember { mutableStateOf(false) }
+    var customOpen by remember { mutableStateOf(false) }
     val current = model.accountColor(key)
+    val currentId = model.accountColorKey(key)
     Box {
         OutlinedButton(onClick = { open = true }) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.size(14.dp).clip(CircleShape).background(current))
-                Text(model.accountColorKey(key).replaceFirstChar { it.uppercase() }, color = CB.text, fontSize = 12.sp)
+                Text(AccountPalette.label(currentId), color = CB.text, fontSize = 12.sp)
             }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -608,7 +638,83 @@ private fun AccountColorPicker(model: AppModel, key: String) {
                     },
                 )
             }
+            DropdownMenuItem(
+                text = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.size(14.dp).clip(CircleShape).background(current))
+                        Text("Custom color…")
+                    }
+                },
+                onClick = {
+                    open = false
+                    customOpen = true
+                },
+            )
         }
+    }
+    if (customOpen) {
+        AnyColorDialog(
+            initial = current,
+            onPick = {
+                model.setAccountColor(key, it)
+                customOpen = false
+            },
+            onClose = { customOpen = false },
+        )
+    }
+}
+
+/** Red, green and blue sliders for any custom color. Returns a #RRGGBB string. */
+@Composable
+private fun AnyColorDialog(initial: Color, onPick: (String) -> Unit, onClose: () -> Unit) {
+    var red by remember(initial) { mutableStateOf(initial.red) }
+    var green by remember(initial) { mutableStateOf(initial.green) }
+    var blue by remember(initial) { mutableStateOf(initial.blue) }
+    val picked = Color(red = red, green = green, blue = blue, alpha = 1f)
+    val hex = String.format(
+        "#%02X%02X%02X",
+        (red * 255f).roundToInt().coerceIn(0, 255),
+        (green * 255f).roundToInt().coerceIn(0, 255),
+        (blue * 255f).roundToInt().coerceIn(0, 255),
+    )
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Pick any color") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.size(42.dp).clip(CircleShape).background(picked))
+                    Text(hex, color = CB.text, fontWeight = FontWeight.Bold)
+                }
+                Text("Red", color = CB.muted, fontSize = 12.sp)
+                Slider(value = red, onValueChange = { red = it })
+                Text("Green", color = CB.muted, fontSize = 12.sp)
+                Slider(value = green, onValueChange = { green = it })
+                Text("Blue", color = CB.muted, fontSize = 12.sp)
+                Slider(value = blue, onValueChange = { blue = it })
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onPick(hex) }) { Text("Use color") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+        containerColor = CB.card,
+        textContentColor = CB.text,
+        titleContentColor = CB.text,
+    )
+}
+
+private fun previewColor(key: String, fallback: Long): Color {
+    if (key.startsWith("#")) {
+        key.drop(1).toLongOrNull(16)?.let { return Color(0xFF000000 or it) }
+    }
+    return when (key) {
+        "pink" -> Color(0xFFFF2BD6)
+        "violet" -> Color(0xFFB06BFF)
+        "lime" -> Color(0xFF39FF14)
+        "orange" -> Color(0xFFFF7A00)
+        "cyan" -> Color(0xFF00E5FF)
+        else -> Color(fallback)
     }
 }
 
@@ -699,10 +805,11 @@ private fun Card(title: String, content: @Composable () -> Unit) {
     }
 }
 
-private fun widgetThemeLabel(key: String): String = when (key) {
-    "pink" -> "Neon Pink"
-    "violet" -> "Neon Violet"
-    "lime" -> "Neon Lime"
-    "orange" -> "Neon Orange"
+private fun widgetThemeLabel(key: String): String = when {
+    key.startsWith("#") -> "Custom ${key.uppercase()}"
+    key == "pink" -> "Neon Pink"
+    key == "violet" -> "Neon Violet"
+    key == "lime" -> "Neon Lime"
+    key == "orange" -> "Neon Orange"
     else -> "Neon Cyan"
 }

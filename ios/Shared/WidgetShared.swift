@@ -264,12 +264,20 @@ enum OnlineStyleChoice: String, CaseIterable, Identifiable {
 /// Keys in the shared App Group store, so the app and widgets read the same choice.
 enum WidgetStyleKeys {
     static let theme = "widgetTheme"
+    static let customColor = "widgetThemeCustom"
+    static let custom = "custom"
     static let source = "sourceStyle"
     static let online = "onlineStyle"
     static let networkLogos = "networkLogos"
 
     static func themeChoice(_ defaults: UserDefaults = WidgetStore.defaults) -> WidgetThemeChoice {
         WidgetThemeChoice(rawValue: defaults.string(forKey: theme) ?? "") ?? .cyan
+    }
+
+    /// The custom neon color (#RRGGBB) when the app setting is "custom".
+    static func customHex(_ defaults: UserDefaults = WidgetStore.defaults) -> String? {
+        guard defaults.string(forKey: theme) == custom else { return nil }
+        return defaults.string(forKey: customColor)
     }
 
     static func sourceChoice(_ defaults: UserDefaults = WidgetStore.defaults) -> SourceStyleChoice {

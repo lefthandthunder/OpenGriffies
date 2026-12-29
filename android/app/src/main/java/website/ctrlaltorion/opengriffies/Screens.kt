@@ -247,11 +247,6 @@ fun WelcomeScreen(model: AppModel) {
                 .border(1.dp, CB.line, RoundedCornerShape(24.dp)),
         )
         Text("OpenGriffies", color = CB.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        Text(
-            "Sign in to Sniffies, Grindr, or both. The grid shows both, together.",
-            color = CB.muted,
-            textAlign = TextAlign.Center,
-        )
         SignInCard(model, Source.sniffies)
         SignInCard(model, Source.grindr)
     }
@@ -856,7 +851,7 @@ fun GridScreen(
                 ) {
                     items(shown, key = { it.id }) { card ->
                         val accent = if (card.source == Source.grindr) {
-                            if (model.primarySniffiesKey == null) CB.grindr else model.accountColor(null)
+                            model.accountColor("grindr")
                         } else model.accountColor(card.accountKey)
                         CardCell(card, accent = accent) { onOpen(card) }
                     }
@@ -1063,7 +1058,7 @@ fun ChatsScreen(model: AppModel, onOpen: (Conversation) -> Unit, onOpenProfile: 
                         val pinKey = model.inboxPinKey(convo)
                         val pinned = pinKey?.let(pins::contains) == true
                         val rowAccent = if (convo.source == Source.grindr) {
-                            if (model.primarySniffiesKey == null) CB.grindr else model.accountColor(null)
+                            model.accountColor("grindr")
                         } else model.accountColor(convo.accountKey)
                         val accountLabel = if (convo.source == Source.sniffies && accounts.size > 1) {
                             model.accountShortName(convo.accountKey)
@@ -1276,7 +1271,7 @@ fun ChatScreen(
     val sendAccounts = if (target.source == Source.sniffies) model.sendableSniffiesAccounts() else emptyList()
     val accountKey = if (target.source == Source.sniffies) (target.accountKey ?: model.primarySniffiesKey) else null
     val chatAccent = when {
-        target.source == Source.grindr -> if (model.primarySniffiesKey == null) CB.grindr else model.accountColor(null)
+        target.source == Source.grindr -> model.accountColor("grindr")
         else -> model.accountColor(accountKey)
     }
 

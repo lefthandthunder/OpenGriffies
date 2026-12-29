@@ -222,7 +222,7 @@ struct CommunityRow: View {
                 RemoteImage(urls: post.photo, onTap: onOpenProfile, eyeSize: 22, seed: post.author)
                     .frame(width: 38, height: 38)
                     .clipShape(Circle())
-                    .overlay(Circle().stroke(model.accountColor(nil), lineWidth: 1.5))
+                    .overlay(Circle().stroke(model.accountColor(model.communityAccountKey), lineWidth: 1.5))
             }
             VStack(alignment: post.mine ? .trailing : .leading, spacing: 3) {
                 if !post.deleted && !post.image.isEmpty {
@@ -234,7 +234,7 @@ struct CommunityRow: View {
                     Text(post.body)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(post.mine ? model.accountColor(nil) : Color.cbCard, in: RoundedRectangle(cornerRadius: 16))
+                        .background(post.mine ? model.accountColor(model.communityAccountKey) : Color.cbCard, in: RoundedRectangle(cornerRadius: 16))
                         .foregroundStyle(post.mine ? AccountPalette.ink : Color.cbText)
                         .textSelection(.enabled)
                 } else if post.deleted {

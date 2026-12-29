@@ -190,8 +190,7 @@ final class AppModel: ObservableObject {
         var resolved: String
         if let key, !key.isEmpty {
             if key == "grindr" {
-                resolved = sniffiesAccounts.first?.key ?? ""
-                if resolved.isEmpty { return "orange" }
+                resolved = "grindr"
             } else {
                 resolved = key
             }
@@ -960,9 +959,27 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The account used for the community chat: the primary account when it is
+    /// Premium, else the first Premium account, else the primary account.
+    /// Reading and posting use the same account, so a sent post shows at once.
+    var communityAccountKey: String? {
+        let primaryKey = sniffiesAccounts.first?.key
+        if let info = sniffiesAccounts.first(where: { $0.key == primaryKey && $0.premium })
+            ?? sniffiesAccounts.first(where: { $0.premium })
+            ?? sniffiesAccounts.first {
+            return info.key
+        }
+        return anonymousMode ? "anon" : nil
+    }
+
+    private var communityClient: SniffiesClient {
+        if let key = communityAccountKey, let client = sniffiesClient(forKey: key) { return client }
+        return activeSniffies
+    }
+
     func refreshCommunity() async {
         let generation = sniffiesInboxGeneration
-        let client = activeSniffies
+        let client = communityClient
         let signedIn = await client.signedIn
         guard generation == sniffiesInboxGeneration, !Task.isCancelled else { return }
         guard signedIn else {

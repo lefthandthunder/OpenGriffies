@@ -124,10 +124,6 @@ struct WelcomeView: View {
                         .padding(.top, 32)
                     Text("OpenGriffies")
                         .font(.largeTitle.bold())
-                    Text("Sign in to Sniffies, Grindr, or both. Link up to 7 Sniffies accounts in Accounts. The grid shows both networks, together.")
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(Color.cbMuted)
-                        .padding(.horizontal)
                     SignInCard(source: .sniffies)
                     SignInCard(source: .grindr)
                 }

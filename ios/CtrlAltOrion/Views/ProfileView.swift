@@ -57,7 +57,7 @@ struct ProfileView: View {
                     HStack(spacing: 8) {
                         Text(heading).font(.title2.bold()).onlineGlow(profile?.online ?? card.online)
                         Spacer()
-                        SourceTag(source: card.source, tint: model.accountColor(card.accountKey.isEmpty ? nil : card.accountKey))
+                        SourceTag(source: card.source, tint: model.accountColor(card.source == .grindr ? "grindr" : (card.accountKey.isEmpty ? nil : card.accountKey)))
                     }
                     if let spot {
                         NavigationLink(value: Route.profileSpot(spot)) {

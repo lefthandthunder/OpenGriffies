@@ -3,6 +3,27 @@ import WidgetKit
 import UIKit
 
 extension Color {
+    /// Any hex color string, with or without the leading #.
+    init?(hexString: String) {
+        var raw = hexString.trimmingCharacters(in: .whitespacesAndNewlines)
+        if raw.hasPrefix("#") { raw.removeFirst() }
+        guard raw.count == 6, let value = UInt32(raw, radix: 16) else { return nil }
+        self.init(
+            red: Double((value >> 16) & 0xFF) / 255,
+            green: Double((value >> 8) & 0xFF) / 255,
+            blue: Double(value & 0xFF) / 255
+        )
+    }
+
+    /// A second neon color for custom themes: the hue turned halfway around.
+    var neonComplement: Color {
+        let ui = UIColor(self)
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+        guard ui.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha) else { return self }
+        return Color(hue: Double((hue + 0.5).truncatingRemainder(dividingBy: 1)),
+                     saturation: Double(saturation), brightness: Double(brightness), opacity: 1)
+    }
+
     static let wInk = Color(red: 0.08, green: 0.06, blue: 0.12)
     static let wOnline = Color(red: 0.24, green: 0.90, blue: 0.44)
     static let wGrindr = Color(red: 1.0, green: 0.48, blue: 0.0)
@@ -61,17 +82,27 @@ struct WidgetPalette {
 
     var subtext: Color { .neonMuted }
 
-    var accent: Color { theme.neon.primary }
+    var customColor: Color? { style.customHex.flatMap { Color(hexString: $0) } }
+
+    /// The two neon colors: the custom pick, or the preset theme.
+    var neon: NeonTheme {
+        if let custom = customColor {
+            return NeonTheme(primary: custom, secondary: custom.neonComplement)
+        }
+        return theme.neon
+    }
+
+    var accent: Color { neon.primary }
 
     var onAccent: Color { .neonBlack }
 
-    var accent2: Color { theme.neon.secondary }
+    var accent2: Color { neon.secondary }
 
     var onAccent2: Color { .neonBlack }
 
-    var cardFill: Color { theme.neon.primary.opacity(0.08) }
+    var cardFill: Color { accent.opacity(0.08) }
 
-    var cardStroke: Color { theme.neon.primary.opacity(0.45) }
+    var cardStroke: Color { accent.opacity(0.45) }
 
     var logoInk: Color { .neonWhite }
 
@@ -87,8 +118,8 @@ struct WidgetPalette {
 // MARK: Backgrounds
 
 struct ThemeBackground: View {
-    let theme: WidgetThemeChoice
-    private var neon: NeonTheme { theme.neon }
+    let palette: WidgetPalette
+    private var neon: NeonTheme { palette.neon }
 
     var body: some View {
         ZStack {
@@ -228,7 +259,7 @@ struct InboxWidgetView: View {
             footer
         }
         .padding(14)
-        .containerBackground(for: .widget) { ThemeBackground(theme: style.theme) }
+        .containerBackground(for: .widget) { ThemeBackground(palette: palette) }
     }
 
     private var header: some View {
@@ -410,7 +441,7 @@ struct ChatsWidgetView: View {
             }
         }
         .padding(15)
-        .containerBackground(for: .widget) { ThemeBackground(theme: style.theme) }
+        .containerBackground(for: .widget) { ThemeBackground(palette: palette) }
     }
 }
 
@@ -497,7 +528,7 @@ struct LogoWidgetView: View {
 
     var body: some View {
         ZStack {
-            ThemeBackground(theme: style.theme)
+            ThemeBackground(palette: palette)
             VStack(spacing: 4) {
                 HollowWord(text: "FAG", size: 56, palette: palette)
                     .minimumScaleFactor(0.5)
@@ -512,7 +543,7 @@ struct LogoWidgetView: View {
                     .shadow(color: palette.accent.opacity(0.8), radius: 6)
             }
         }
-        .containerBackground(for: .widget) { ThemeBackground(theme: style.theme) }
+        .containerBackground(for: .widget) { ThemeBackground(palette: palette) }
     }
 }
 
@@ -636,7 +667,7 @@ struct StatsWidgetView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .buttonStyle(.plain)
-        .containerBackground(for: .widget) { ThemeBackground(theme: style.theme) }
+        .containerBackground(for: .widget) { ThemeBackground(palette: palette) }
     }
 
     private func medium(current: StatItem, items: [StatItem]) -> some View {
