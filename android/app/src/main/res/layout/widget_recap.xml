@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:padding="12dp"
-    android:background="@drawable/widget_bg_steel">
+    android:background="@drawable/widget_bg_neon_cyan">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -13,12 +13,14 @@
         android:orientation="horizontal"
         android:gravity="center_vertical">
         <TextView
+            android:id="@+id/widget_brand"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="OpenGriffies"
             android:textSize="11sp"
             android:textStyle="bold"
-            android:letterSpacing="0.08" />
+            android:letterSpacing="0.08"
+            android:textColor="#FF00E5FF" />
         <TextView
             android:id="@+id/widget_title"
             android:layout_width="0dp"
@@ -27,13 +29,15 @@
             android:layout_marginStart="6dp"
             android:text="Recap"
             android:textSize="15sp"
-            android:textStyle="bold" />
+            android:textStyle="bold"
+            android:textColor="#FFF4F8FF" />
         <TextView
             android:id="@+id/widget_refresh"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="⟳"
             android:textSize="18sp"
+            android:textColor="#FF00E5FF"
             android:paddingStart="8dp"
             android:paddingEnd="4dp" />
     </LinearLayout>
@@ -44,35 +48,41 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
         android:textSize="12sp"
-        android:textStyle="bold" />
+        android:textStyle="bold"
+        android:textColor="#FFF4F8FF" />
     <TextView
         android:id="@+id/recap_line2"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
-        android:textSize="12sp" />
+        android:textSize="12sp"
+        android:textColor="#FFF4F8FF" />
     <TextView
         android:id="@+id/recap_line3"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
-        android:textSize="12sp" />
+        android:textSize="12sp"
+        android:textColor="#FFF4F8FF" />
     <TextView
         android:id="@+id/recap_line4"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
-        android:textSize="12sp" />
+        android:textSize="12sp"
+        android:textColor="#FFF4F8FF" />
     <TextView
         android:id="@+id/recap_line5"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
-        android:textSize="11sp" />
+        android:textSize="11sp"
+        android:textColor="#FF9FB6C9" />
     <TextView
         android:id="@+id/widget_footer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:textSize="9sp" />
+        android:textSize="9sp"
+        android:textColor="#FF9FB6C9" />
 </LinearLayout>

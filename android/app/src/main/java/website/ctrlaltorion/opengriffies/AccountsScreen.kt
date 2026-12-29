@@ -316,7 +316,7 @@ fun AccountsScreen(
                     Text("Widget theme: ${widgetThemeLabel(model.widgetTheme)}", color = CB.text)
                 }
                 DropdownMenu(expanded = themeMenu, onDismissRequest = { themeMenu = false }) {
-                    for ((key, label) in listOf("steel" to "Steel", "tactical" to "Tactical", "leather" to "Leather", "crimson" to "Crimson")) {
+                    for ((key, label) in listOf("cyan" to "Neon Cyan", "pink" to "Neon Pink", "violet" to "Neon Violet", "lime" to "Neon Lime", "orange" to "Neon Orange")) {
                         DropdownMenuItem(
                             text = { Text(label) },
                             onClick = {
@@ -329,10 +329,11 @@ fun AccountsScreen(
             }
             Text(
                 when (model.widgetTheme) {
-                    "tactical" -> "Matte black and olive drab with sand accents."
-                    "leather" -> "Deep brown leather with warm tan."
-                    "crimson" -> "Black and dark red with a silver edge."
-                    else -> "Gunmetal grey with steel blue. Clean and sharp."
+                    "pink" -> "Black with hot pink neon light."
+                    "violet" -> "Black with violet neon light."
+                    "lime" -> "Black with lime green neon light."
+                    "orange" -> "Black with orange neon light."
+                    else -> "Black with electric cyan neon light."
                 },
                 color = CB.muted,
                 fontSize = 12.sp,
@@ -699,8 +700,9 @@ private fun Card(title: String, content: @Composable () -> Unit) {
 }
 
 private fun widgetThemeLabel(key: String): String = when (key) {
-    "tactical" -> "Tactical"
-    "leather" -> "Leather"
-    "crimson" -> "Crimson"
-    else -> "Steel"
+    "pink" -> "Neon Pink"
+    "violet" -> "Neon Violet"
+    "lime" -> "Neon Lime"
+    "orange" -> "Neon Orange"
+    else -> "Neon Cyan"
 }

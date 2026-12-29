@@ -18,32 +18,40 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** One of the four widget colour themes. */
+/** One of the five neon-on-black widget colour themes. */
 data class WidgetPalette(
     val bgRes: Int,
     val rowRes: Int,
     val badgeRes: Int,
     val accent: Int,
+    val accent2: Int,
     val text: Int,
     val muted: Int,
 )
 
+private val NEON_TEXT = Color.rgb(0xF4, 0xF8, 0xFF)
+private val NEON_MUTED = Color.rgb(0x9F, 0xB6, 0xC9)
+
 fun paletteFor(key: String): WidgetPalette = when (key) {
-    "tactical" -> WidgetPalette(
-        R.drawable.widget_bg_tactical, R.drawable.widget_row_tactical, R.drawable.widget_badge_tactical,
-        Color.rgb(0xC9, 0xB4, 0x7A), Color.rgb(0xF0, 0xEE, 0xE4), Color.rgb(0xA8, 0xA4, 0x8E),
+    "pink" -> WidgetPalette(
+        R.drawable.widget_bg_neon_pink, R.drawable.widget_row_neon_pink, R.drawable.widget_badge_neon_pink,
+        Color.rgb(0xFF, 0x2B, 0xD6), Color.rgb(0x00, 0xE5, 0xFF), NEON_TEXT, NEON_MUTED,
     )
-    "leather" -> WidgetPalette(
-        R.drawable.widget_bg_leather, R.drawable.widget_row_leather, R.drawable.widget_badge_leather,
-        Color.rgb(0xD9, 0xA0, 0x66), Color.rgb(0xF7, 0xEB, 0xDD), Color.rgb(0xC0, 0xA0, 0x84),
+    "violet" -> WidgetPalette(
+        R.drawable.widget_bg_neon_violet, R.drawable.widget_row_neon_violet, R.drawable.widget_badge_neon_violet,
+        Color.rgb(0xB0, 0x6B, 0xFF), Color.rgb(0x00, 0xE5, 0xFF), NEON_TEXT, NEON_MUTED,
     )
-    "crimson" -> WidgetPalette(
-        R.drawable.widget_bg_crimson, R.drawable.widget_row_crimson, R.drawable.widget_badge_crimson,
-        Color.rgb(0xE0, 0x52, 0x52), Color.rgb(0xF8, 0xEC, 0xEC), Color.rgb(0xB5, 0x8C, 0x8C),
+    "lime" -> WidgetPalette(
+        R.drawable.widget_bg_neon_lime, R.drawable.widget_row_neon_lime, R.drawable.widget_badge_neon_lime,
+        Color.rgb(0x39, 0xFF, 0x14), Color.rgb(0xFF, 0x2B, 0xD6), NEON_TEXT, NEON_MUTED,
+    )
+    "orange" -> WidgetPalette(
+        R.drawable.widget_bg_neon_orange, R.drawable.widget_row_neon_orange, R.drawable.widget_badge_neon_orange,
+        Color.rgb(0xFF, 0x7A, 0x00), Color.rgb(0x00, 0xE5, 0xFF), NEON_TEXT, NEON_MUTED,
     )
     else -> WidgetPalette(
-        R.drawable.widget_bg_steel, R.drawable.widget_row_steel, R.drawable.widget_badge_steel,
-        Color.rgb(0x7D, 0xC4, 0xF2), Color.rgb(0xF2, 0xF6, 0xFA), Color.rgb(0x9F, 0xB0, 0xC0),
+        R.drawable.widget_bg_neon_cyan, R.drawable.widget_row_neon_cyan, R.drawable.widget_badge_neon_cyan,
+        Color.rgb(0x00, 0xE5, 0xFF), Color.rgb(0xFF, 0x2B, 0xD6), NEON_TEXT, NEON_MUTED,
     )
 }
 
@@ -104,7 +112,7 @@ object WidgetRender {
         val inbox = kind == "inbox"
         val layout = if (inbox) R.layout.widget_inbox else R.layout.widget_chats
         val views = RemoteViews(context.packageName, layout)
-        val palette = paletteFor(snap.optString("theme", "steel"))
+        val palette = paletteFor(snap.optString("theme", "cyan"))
         val showLogos = snap.optBoolean("showLogos", true)
         val signedIn = snap.optBoolean("signedIn", false)
         val conversations = snap.optJSONArray("conversations") ?: JSONArray()
@@ -114,8 +122,8 @@ object WidgetRender {
         views.setInt(R.id.widget_root, "setBackgroundResource", palette.bgRes)
         views.setTextViewText(R.id.widget_title, if (inbox) "Inbox" else "Chats")
         views.setTextColor(R.id.widget_title, palette.text)
-        // the fixed "OpenGriffies" label is the first child of the header row.
-        views.setTextColor(R.id.widget_subtitle, palette.muted)
+        views.setTextColor(R.id.widget_brand, palette.accent)
+        views.setTextColor(R.id.widget_subtitle, palette.accent2)
         views.setTextColor(R.id.widget_empty, palette.muted)
         views.setTextColor(R.id.widget_footer, palette.muted)
         views.setTextColor(R.id.widget_refresh, palette.accent)
@@ -255,11 +263,11 @@ object WidgetRender {
 
     private fun renderLogo(context: Context, snap: JSONObject): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_logo)
-        val palette = paletteFor(snap.optString("theme", "steel"))
+        val palette = paletteFor(snap.optString("theme", "cyan"))
         views.setInt(R.id.widget_root, "setBackgroundResource", palette.bgRes)
         views.setImageViewResource(R.id.widget_logo_image, R.mipmap.ic_launcher)
-        // Set text colour on the fixed title child. The views are found by id only where ids exist.
-        views.setTextColor(R.id.widget_logo_sub, palette.muted)
+        views.setTextColor(R.id.widget_logo_title, palette.accent)
+        views.setTextColor(R.id.widget_logo_sub, palette.accent2)
         val signedIn = snap.optBoolean("signedIn", false)
         val unread = snap.optInt("unreadTotal", 0)
         views.setTextViewText(
@@ -276,10 +284,11 @@ object WidgetRender {
 
     private fun renderRecap(context: Context, snap: JSONObject): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_recap)
-        val palette = paletteFor(snap.optString("theme", "steel"))
+        val palette = paletteFor(snap.optString("theme", "cyan"))
         val stats = snap.optJSONObject("stats") ?: JSONObject()
         views.setInt(R.id.widget_root, "setBackgroundResource", palette.bgRes)
         views.setTextViewText(R.id.widget_title, "Recap")
+        views.setTextColor(R.id.widget_brand, palette.accent)
         views.setTextColor(R.id.widget_title, palette.text)
         views.setTextColor(R.id.widget_refresh, palette.accent)
         views.setTextColor(R.id.recap_line1, palette.text)

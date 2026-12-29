@@ -5,7 +5,7 @@ import WidgetKit
 
 struct AccountsView: View {
     @EnvironmentObject private var model: AppModel
-    @AppStorage(WidgetStyleKeys.theme, store: WidgetStore.defaults) private var widgetTheme = WidgetThemeChoice.steel.rawValue
+    @AppStorage(WidgetStyleKeys.theme, store: WidgetStore.defaults) private var widgetTheme = WidgetThemeChoice.cyan.rawValue
     @AppStorage(WidgetStyleKeys.networkLogos, store: WidgetStore.defaults) private var networkLogos = true
     @State private var showMap = false
     @AppStorage("privacyMode") private var privacyMode = false
@@ -123,7 +123,7 @@ struct AccountsView: View {
                         }
                     }
                     .pickerStyle(.menu)
-                    Text((WidgetThemeChoice(rawValue: widgetTheme) ?? .steel).detail)
+                    Text((WidgetThemeChoice(rawValue: widgetTheme) ?? .cyan).detail)
                         .font(.footnote)
                         .foregroundStyle(Color.cbMuted)
                     Toggle(isOn: $networkLogos) {
@@ -132,13 +132,18 @@ struct AccountsView: View {
                     Text("A tiny Sniffies or Grindr logo marks each profile. When off, the network shows as plain small text. Online profiles show a light green glow around their name.")
                         .font(.footnote)
                         .foregroundStyle(Color.cbMuted)
-                    Text("The theme and network logos show in the app and widgets. Each widget can pick its own theme too: touch and hold the widget, then tap Edit Widget.")
+                    Text("Widgets use a black background with neon light in the color you pick. Each widget can pick its own theme too: touch and hold the widget, then tap Edit Widget.")
                         .font(.footnote)
                         .foregroundStyle(Color.cbMuted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
                 .background(Color.cbCard, in: RoundedRectangle(cornerRadius: 14))
+                .onAppear {
+                    if WidgetThemeChoice(rawValue: widgetTheme) == nil {
+                        widgetTheme = WidgetThemeChoice.cyan.rawValue
+                    }
+                }
                 .onChange(of: widgetTheme) { _, _ in WidgetCenter.shared.reloadAllTimelines() }
                 .onChange(of: networkLogos) { _, _ in WidgetCenter.shared.reloadAllTimelines() }
 

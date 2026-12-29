@@ -6,7 +6,7 @@
     android:orientation="horizontal"
     android:gravity="center_vertical"
     android:padding="6dp"
-    android:background="@drawable/widget_row_steel">
+    android:background="@drawable/widget_row_neon_cyan">
 
     <FrameLayout
         android:layout_width="34dp"
@@ -47,7 +47,7 @@
                 android:layout_weight="1"
                 android:maxLines="1"
                 android:ellipsize="end"
-                android:textColor="#FFF2F6FA"
+                android:textColor="#FFF4F8FF"
                 android:textSize="13sp"
                 android:textStyle="bold" />
             <TextView
@@ -70,7 +70,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:textSize="10sp"
-                android:textColor="#99FFFFFF" />
+                android:textColor="#B3FFFFFF" />
         </LinearLayout>
 
         <LinearLayout
@@ -101,7 +101,7 @@
                 android:maxLines="1"
                 android:ellipsize="end"
                 android:textSize="11sp"
-                android:textColor="#CCFFFFFF" />
+                android:textColor="#CCF4F8FF" />
         </LinearLayout>
     </LinearLayout>
 
@@ -116,7 +116,7 @@
         android:paddingEnd="5dp"
         android:paddingTop="2dp"
         android:paddingBottom="2dp"
-        android:background="@drawable/widget_badge_steel"
+        android:background="@drawable/widget_badge_neon_cyan"
         android:textColor="#FF0B0B0B"
         android:textSize="10sp"
         android:textStyle="bold" />

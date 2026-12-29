@@ -8,28 +8,39 @@ extension Color {
     static let wGrindr = Color(red: 1.0, green: 0.48, blue: 0.0)
     static let wSniffies = Color(red: 0.25, green: 0.78, blue: 1.0)
 
-    // Masculine theme colours.
-    static let steelDark = Color(red: 0.08, green: 0.10, blue: 0.13)
-    static let steelMid = Color(red: 0.15, green: 0.19, blue: 0.24)
-    static let steelBlue = Color(red: 0.49, green: 0.77, blue: 0.95)
-    static let steelSilver = Color(red: 0.84, green: 0.88, blue: 0.92)
+    // Neon-on-black colours.
+    static let neonBlack = Color(red: 0.02, green: 0.02, blue: 0.03)
+    static let neonPanel = Color(red: 0.045, green: 0.05, blue: 0.07)
+    static let neonWhite = Color(red: 0.96, green: 0.98, blue: 1.0)
+    static let neonMuted = Color(red: 0.62, green: 0.69, blue: 0.80)
+}
 
-    static let tacticalBlack = Color(red: 0.055, green: 0.065, blue: 0.05)
-    static let tacticalOlive = Color(red: 0.23, green: 0.27, blue: 0.16)
-    static let tacticalGreen = Color(red: 0.58, green: 0.65, blue: 0.38)
-    static let tacticalSand = Color(red: 0.80, green: 0.74, blue: 0.56)
-    static let tacticalText = Color(red: 0.95, green: 0.94, blue: 0.89)
+/// The two light colours for one neon theme.
+struct NeonTheme {
+    let primary: Color
+    let secondary: Color
+}
 
-    static let leatherDark = Color(red: 0.11, green: 0.07, blue: 0.05)
-    static let leatherMid = Color(red: 0.23, green: 0.14, blue: 0.09)
-    static let leatherTan = Color(red: 0.82, green: 0.58, blue: 0.32)
-    static let leatherCream = Color(red: 0.96, green: 0.92, blue: 0.85)
-    static let leatherText = Color(red: 0.97, green: 0.93, blue: 0.86)
-
-    static let crimsonBlack = Color(red: 0.06, green: 0.045, blue: 0.045)
-    static let crimsonDark = Color(red: 0.22, green: 0.05, blue: 0.07)
-    static let crimsonRed = Color(red: 0.88, green: 0.22, blue: 0.22)
-    static let crimsonSilver = Color(red: 0.80, green: 0.81, blue: 0.84)
+extension WidgetThemeChoice {
+    var neon: NeonTheme {
+        switch self {
+        case .cyan:
+            return NeonTheme(primary: Color(red: 0.0, green: 0.90, blue: 1.0),
+                             secondary: Color(red: 1.0, green: 0.17, blue: 0.84))
+        case .pink:
+            return NeonTheme(primary: Color(red: 1.0, green: 0.17, blue: 0.84),
+                             secondary: Color(red: 0.0, green: 0.90, blue: 1.0))
+        case .violet:
+            return NeonTheme(primary: Color(red: 0.69, green: 0.42, blue: 1.0),
+                             secondary: Color(red: 0.0, green: 0.90, blue: 1.0))
+        case .lime:
+            return NeonTheme(primary: Color(red: 0.22, green: 1.0, blue: 0.08),
+                             secondary: Color(red: 1.0, green: 0.17, blue: 0.84))
+        case .orange:
+            return NeonTheme(primary: Color(red: 1.0, green: 0.48, blue: 0.0),
+                             secondary: Color(red: 0.0, green: 0.90, blue: 1.0))
+        }
+    }
 }
 
 // MARK: Palette
@@ -40,93 +51,29 @@ struct WidgetPalette {
     var theme: WidgetThemeChoice { style.theme }
     var showLogos: Bool { style.showLogos }
 
-    var design: Font.Design {
-        switch theme {
-        case .steel, .crimson: return .default
-        case .tactical: return .monospaced
-        case .leather: return .serif
-        }
-    }
+    var design: Font.Design { .default }
 
     func font(_ size: CGFloat, _ weight: Font.Weight = .heavy) -> Font {
         .system(size: size, weight: weight, design: design)
     }
 
-    var text: Color {
-        switch theme {
-        case .steel: return .white
-        case .tactical: return .tacticalText
-        case .leather: return .leatherText
-        case .crimson: return .white
-        }
-    }
+    var text: Color { .neonWhite }
 
-    var subtext: Color {
-        text.opacity(0.68)
-    }
+    var subtext: Color { .neonMuted }
 
-    var accent: Color {
-        switch theme {
-        case .steel: return .steelBlue
-        case .tactical: return .tacticalGreen
-        case .leather: return .leatherTan
-        case .crimson: return .crimsonRed
-        }
-    }
+    var accent: Color { theme.neon.primary }
 
-    var onAccent: Color {
-        switch theme {
-        case .steel: return .steelDark
-        case .tactical: return .tacticalBlack
-        case .leather: return .leatherDark
-        case .crimson: return .white
-        }
-    }
+    var onAccent: Color { .neonBlack }
 
-    var accent2: Color {
-        switch theme {
-        case .steel: return .steelSilver
-        case .tactical: return .tacticalSand
-        case .leather: return .leatherCream
-        case .crimson: return .crimsonSilver
-        }
-    }
+    var accent2: Color { theme.neon.secondary }
 
-    var onAccent2: Color {
-        switch theme {
-        case .steel: return .steelDark
-        case .tactical: return .tacticalBlack
-        case .leather: return .leatherDark
-        case .crimson: return .crimsonBlack
-        }
-    }
+    var onAccent2: Color { .neonBlack }
 
-    var cardFill: Color {
-        switch theme {
-        case .steel: return .white.opacity(0.055)
-        case .tactical: return .white.opacity(0.045)
-        case .leather: return .leatherTan.opacity(0.10)
-        case .crimson: return .white.opacity(0.05)
-        }
-    }
+    var cardFill: Color { theme.neon.primary.opacity(0.08) }
 
-    var cardStroke: Color {
-        switch theme {
-        case .steel: return .white.opacity(0.08)
-        case .tactical: return .tacticalGreen.opacity(0.25)
-        case .leather: return .leatherTan.opacity(0.22)
-        case .crimson: return .crimsonRed.opacity(0.22)
-        }
-    }
+    var cardStroke: Color { theme.neon.primary.opacity(0.45) }
 
-    var logoInk: Color {
-        switch theme {
-        case .steel: return .steelDark
-        case .tactical: return .tacticalBlack
-        case .leather: return .leatherDark
-        case .crimson: return .crimsonRed
-        }
-    }
+    var logoInk: Color { .neonWhite }
 
     func sourceColor(_ raw: String) -> Color {
         raw == "grindr" ? .wGrindr : .wSniffies
@@ -141,58 +88,31 @@ struct WidgetPalette {
 
 struct ThemeBackground: View {
     let theme: WidgetThemeChoice
+    private var neon: NeonTheme { theme.neon }
 
     var body: some View {
-        switch theme {
-        case .steel:
-            ZStack {
-                LinearGradient(colors: [Color.steelDark, Color.steelMid, Color.steelDark],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                // Brushed metal bands.
-                GeometryReader { geo in
-                    Path { path in
-                        var x: CGFloat = -geo.size.height
-                        while x < geo.size.width + geo.size.height {
-                            path.move(to: CGPoint(x: x, y: geo.size.height))
-                            path.addLine(to: CGPoint(x: x + geo.size.height, y: 0))
-                            x += 46
-                        }
+        ZStack {
+            Color.neonBlack
+            LinearGradient(colors: [Color.neonBlack, Color.neonPanel, Color.black],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            RadialGradient(colors: [neon.primary.opacity(0.32), .clear],
+                           center: .topLeading, startRadius: 2, endRadius: 230)
+            RadialGradient(colors: [neon.secondary.opacity(0.16), .clear],
+                           center: .bottomTrailing, startRadius: 2, endRadius: 210)
+            GeometryReader { geo in
+                Path { path in
+                    var y: CGFloat = 14
+                    while y < geo.size.height {
+                        path.move(to: CGPoint(x: 0, y: y))
+                        path.addLine(to: CGPoint(x: geo.size.width, y: y))
+                        y += 22
                     }
-                    .stroke(Color.white.opacity(0.035), lineWidth: 10)
                 }
-                LinearGradient(colors: [Color.steelBlue.opacity(0.18), .clear],
-                               startPoint: .topTrailing, endPoint: .center)
+                .stroke(neon.primary.opacity(0.055), lineWidth: 1)
             }
-        case .tactical:
-            ZStack {
-                LinearGradient(colors: [Color.tacticalBlack, Color.tacticalOlive.opacity(0.55), Color.tacticalBlack],
-                               startPoint: .top, endPoint: .bottom)
-                GeometryReader { geo in
-                    Path { path in
-                        var y: CGFloat = 18
-                        while y < geo.size.height {
-                            path.move(to: CGPoint(x: 0, y: y))
-                            path.addLine(to: CGPoint(x: geo.size.width, y: y))
-                            y += 18
-                        }
-                    }
-                    .stroke(Color.tacticalGreen.opacity(0.055), lineWidth: 1)
-                }
-            }
-        case .leather:
-            ZStack {
-                LinearGradient(colors: [Color.leatherDark, Color.leatherMid, Color.leatherDark],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                RadialGradient(colors: [Color.leatherTan.opacity(0.16), .clear],
-                               center: .topLeading, startRadius: 10, endRadius: 250)
-            }
-        case .crimson:
-            ZStack {
-                LinearGradient(colors: [Color.crimsonBlack, Color.crimsonDark, Color.crimsonBlack],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                RadialGradient(colors: [Color.crimsonRed.opacity(0.28), .clear],
-                               center: .bottomTrailing, startRadius: 10, endRadius: 230)
-            }
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(neon.primary.opacity(0.35), lineWidth: 1)
+                .padding(1.5)
         }
     }
 }
@@ -206,7 +126,7 @@ struct WidgetAvatar: View {
 
     var body: some View {
         ZStack {
-            palette.text.opacity(0.10)
+            palette.accent.opacity(0.14)
             if let file = chat.avatarFile,
                let url = WidgetStore.avatarURL(file),
                let image = UIImage(contentsOfFile: url.path) {
@@ -223,8 +143,9 @@ struct WidgetAvatar: View {
         .clipShape(RoundedRectangle(cornerRadius: side * 0.26, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: side * 0.26, style: .continuous)
-                .stroke(palette.text.opacity(0.20), lineWidth: 1.5)
+                .stroke(palette.accent.opacity(0.55), lineWidth: 1.5)
         )
+        .shadow(color: palette.accent.opacity(0.25), radius: 4)
     }
 
     private var initial: String {
@@ -262,6 +183,13 @@ extension View {
         self
             .shadow(color: online ? Color.wOnline.opacity(0.95) : .clear, radius: online ? 4 : 0)
             .shadow(color: online ? Color.wOnline.opacity(0.40) : .clear, radius: online ? 8 : 0)
+    }
+
+    /// Coloured neon glow for the black widget themes.
+    func widgetNeonGlow(_ color: Color, radius: CGFloat = 6) -> some View {
+        self
+            .shadow(color: color.opacity(0.75), radius: radius)
+            .shadow(color: color.opacity(0.35), radius: radius * 2)
     }
 }
 
@@ -310,6 +238,7 @@ struct InboxWidgetView: View {
                     Text("OpenGriffies")
                         .font(palette.font(27, .black))
                         .foregroundStyle(palette.text)
+                        .widgetNeonGlow(palette.accent, radius: 5)
                     Text("PRO")
                         .font(.system(size: 9, weight: .black, design: .default))
                         .tracking(1)
@@ -317,11 +246,13 @@ struct InboxWidgetView: View {
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
                         .background(palette.accent, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .shadow(color: palette.accent.opacity(0.8), radius: 6)
                 }
                 Text("\(snapshot.totalUnread) UNREAD · \(snapshot.messagerCount) PEOPLE")
                     .font(.system(size: 10, weight: .semibold, design: .default))
                     .tracking(1.0)
                     .foregroundStyle(palette.accent2)
+                    .widgetNeonGlow(palette.accent2, radius: 4)
             }
             Spacer(minLength: 4)
             VStack(spacing: 6) {
@@ -331,6 +262,7 @@ struct InboxWidgetView: View {
                         .foregroundStyle(palette.onAccent2)
                         .frame(width: 28, height: 28)
                         .background(palette.accent2, in: Circle())
+                        .shadow(color: palette.accent2.opacity(0.8), radius: 6)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Use live location")
@@ -340,6 +272,7 @@ struct InboxWidgetView: View {
                         .foregroundStyle(palette.onAccent)
                         .frame(width: 28, height: 28)
                         .background(palette.accent, in: Circle())
+                        .shadow(color: palette.accent.opacity(0.8), radius: 6)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Refresh chats")
@@ -422,6 +355,7 @@ struct InboxRow: View {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .stroke(palette.cardStroke, lineWidth: 1)
                 )
+                .shadow(color: palette.accent.opacity(0.22), radius: 5)
         )
     }
 }
@@ -439,6 +373,7 @@ struct ChatsWidgetView: View {
                 Text("Chats")
                     .font(palette.font(26, .black))
                     .foregroundStyle(palette.text)
+                    .widgetNeonGlow(palette.accent, radius: 5)
                 Spacer()
                 if snapshot.totalUnread > 0 {
                     Text("\(snapshot.totalUnread) NEW")
@@ -448,6 +383,7 @@ struct ChatsWidgetView: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(palette.accent2, in: Capsule())
+                        .shadow(color: palette.accent2.opacity(0.75), radius: 5)
                 }
             }
             if snapshot.conversations.isEmpty {
@@ -527,6 +463,7 @@ struct ChatRow: View {
                     RoundedRectangle(cornerRadius: 15, style: .continuous)
                         .stroke(palette.cardStroke, lineWidth: 1)
                 )
+                .shadow(color: palette.accent.opacity(0.22), radius: 5)
         )
     }
 }
@@ -565,12 +502,14 @@ struct LogoWidgetView: View {
                 HollowWord(text: "FAG", size: 56, palette: palette)
                     .minimumScaleFactor(0.5)
                     .lineLimit(1)
+                    .widgetNeonGlow(palette.accent, radius: 7)
                 Text("OpenGriffies")
                     .font(palette.font(12, .black))
                     .foregroundStyle(palette.onAccent)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 3)
                     .background(palette.accent, in: Capsule())
+                    .shadow(color: palette.accent.opacity(0.8), radius: 6)
             }
         }
         .containerBackground(for: .widget) { ThemeBackground(theme: style.theme) }
@@ -707,9 +646,11 @@ struct StatsWidgetView: View {
                     .font(.system(size: 10, weight: .bold, design: .default))
                     .tracking(1.4)
                     .foregroundStyle(palette.accent2)
+                    .widgetNeonGlow(palette.accent2, radius: 4)
                 Text(current.value)
                     .font(palette.font(current.value.count > 4 ? 32 : 46, .black))
                     .foregroundStyle(palette.text)
+                    .widgetNeonGlow(palette.accent, radius: 6)
                     .minimumScaleFactor(0.5)
                     .lineLimit(1)
                 Text(current.label)
@@ -744,6 +685,7 @@ struct StatsWidgetView: View {
                     .font(.system(size: 11, weight: .bold, design: .default))
                     .tracking(1.4)
                     .foregroundStyle(palette.accent2)
+                    .widgetNeonGlow(palette.accent2, radius: 4)
                 Spacer()
                 HStack(spacing: 3) {
                     Text("TAP FOR NEXT")
@@ -758,6 +700,7 @@ struct StatsWidgetView: View {
                 Text(current.value)
                     .font(palette.font(current.value.count > 4 ? 30 : 54, .black))
                     .foregroundStyle(palette.text)
+                    .widgetNeonGlow(palette.accent, radius: 6)
                     .minimumScaleFactor(0.55)
                     .lineLimit(1)
                 Text(current.label)
@@ -775,6 +718,7 @@ struct StatsWidgetView: View {
                             Text(next.value)
                                 .font(palette.font(12, .bold))
                                 .foregroundStyle(palette.accent2)
+                                .widgetNeonGlow(palette.accent2, radius: 3)
                                 .lineLimit(1)
                             Text(next.label)
                                 .font(palette.font(11, .regular))

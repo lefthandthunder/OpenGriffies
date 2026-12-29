@@ -174,30 +174,33 @@ struct WidgetRequest: Codable {
 
 // MARK: Widget style choices
 
-/// Four looks for the widgets. Used by the app setting and by each widget's edit sheet.
+/// Five neon-on-black looks for the widgets. Used by the app setting and by each widget's edit sheet.
 enum WidgetThemeChoice: String, CaseIterable, Identifiable {
-    case steel
-    case tactical
-    case leather
-    case crimson
+    case cyan
+    case pink
+    case violet
+    case lime
+    case orange
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
-        case .steel: return "Steel"
-        case .tactical: return "Tactical"
-        case .leather: return "Leather"
-        case .crimson: return "Crimson"
+        case .cyan: return "Neon Cyan"
+        case .pink: return "Neon Pink"
+        case .violet: return "Neon Violet"
+        case .lime: return "Neon Lime"
+        case .orange: return "Neon Orange"
         }
     }
 
     var detail: String {
         switch self {
-        case .steel: return "Gunmetal grey with steel blue. Clean and sharp."
-        case .tactical: return "Matte black and olive drab with sand accents."
-        case .leather: return "Deep brown leather with warm tan."
-        case .crimson: return "Black and dark red with a silver edge."
+        case .cyan: return "Black with electric cyan neon light."
+        case .pink: return "Black with hot pink neon light."
+        case .violet: return "Black with violet neon light."
+        case .lime: return "Black with lime green neon light."
+        case .orange: return "Black with orange neon light."
         }
     }
 }
@@ -266,7 +269,7 @@ enum WidgetStyleKeys {
     static let networkLogos = "networkLogos"
 
     static func themeChoice(_ defaults: UserDefaults = WidgetStore.defaults) -> WidgetThemeChoice {
-        WidgetThemeChoice(rawValue: defaults.string(forKey: theme) ?? "") ?? .steel
+        WidgetThemeChoice(rawValue: defaults.string(forKey: theme) ?? "") ?? .cyan
     }
 
     static func sourceChoice(_ defaults: UserDefaults = WidgetStore.defaults) -> SourceStyleChoice {

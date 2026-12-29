@@ -206,7 +206,7 @@ class AppModel(context: Context) {
         private set
     var backgroundActive by mutableStateOf(prefs.getBoolean("backgroundActive", true))
         private set
-    var widgetTheme by mutableStateOf(prefs.getString("widgetTheme", "steel") ?: "steel")
+    var widgetTheme by mutableStateOf(prefs.getString("widgetTheme", "cyan") ?: "cyan")
         private set
     var barkEnabled by mutableStateOf(prefs.getBoolean("barkEnabled", true))
         private set

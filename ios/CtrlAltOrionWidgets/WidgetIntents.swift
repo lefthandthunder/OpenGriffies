@@ -65,27 +65,30 @@ struct StatsNextIntent: AppIntent {
 /// Theme shown in the widget edit sheet. "Same as app setting" reads the choice from Accounts.
 enum WidgetThemeOption: String, AppEnum {
     case app
-    case steel
-    case tactical
-    case leather
-    case crimson
+    case cyan
+    case pink
+    case violet
+    case lime
+    case orange
 
     static var typeDisplayRepresentation: TypeDisplayRepresentation = "Theme"
     static var caseDisplayRepresentations: [WidgetThemeOption: DisplayRepresentation] = [
         .app: DisplayRepresentation(title: "Same as app setting"),
-        .steel: DisplayRepresentation(title: "Steel", subtitle: "Gunmetal grey and steel blue"),
-        .tactical: DisplayRepresentation(title: "Tactical", subtitle: "Matte black and olive drab"),
-        .leather: DisplayRepresentation(title: "Leather", subtitle: "Deep brown and warm tan"),
-        .crimson: DisplayRepresentation(title: "Crimson", subtitle: "Black and dark red"),
+        .cyan: DisplayRepresentation(title: "Neon Cyan", subtitle: "Black and cyan neon"),
+        .pink: DisplayRepresentation(title: "Neon Pink", subtitle: "Black and hot pink neon"),
+        .violet: DisplayRepresentation(title: "Neon Violet", subtitle: "Black and violet neon"),
+        .lime: DisplayRepresentation(title: "Neon Lime", subtitle: "Black and lime neon"),
+        .orange: DisplayRepresentation(title: "Neon Orange", subtitle: "Black and orange neon"),
     ]
 
     func choice() -> WidgetThemeChoice? {
         switch self {
         case .app: return nil
-        case .steel: return .steel
-        case .tactical: return .tactical
-        case .leather: return .leather
-        case .crimson: return .crimson
+        case .cyan: return .cyan
+        case .pink: return .pink
+        case .violet: return .violet
+        case .lime: return .lime
+        case .orange: return .orange
         }
     }
 }
@@ -117,7 +120,7 @@ struct WidgetStyle {
         showLogos = WidgetStyleKeys.networkLogosOn(defaults)
     }
 
-    init(theme: WidgetThemeChoice = .steel, showLogos: Bool = true) {
+    init(theme: WidgetThemeChoice = .cyan, showLogos: Bool = true) {
         self.theme = theme
         self.showLogos = showLogos
     }

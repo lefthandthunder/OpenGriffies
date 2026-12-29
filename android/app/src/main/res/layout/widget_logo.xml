@@ -6,7 +6,7 @@
     android:orientation="vertical"
     android:gravity="center"
     android:padding="10dp"
-    android:background="@drawable/widget_bg_steel">
+    android:background="@drawable/widget_bg_neon_cyan">
 
     <ImageView
         android:id="@+id/widget_logo_image"
@@ -15,18 +15,21 @@
         android:scaleType="centerCrop"
         android:contentDescription="@null" />
     <TextView
+        android:id="@+id/widget_logo_title"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
         android:text="OpenGriffies"
         android:textSize="14sp"
         android:textStyle="bold"
-        android:letterSpacing="0.06" />
+        android:letterSpacing="0.06"
+        android:textColor="#FF00E5FF" />
     <TextView
         android:id="@+id/widget_logo_sub"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
         android:text="Tap to open"
-        android:textSize="10sp" />
+        android:textSize="10sp"
+        android:textColor="#FFFF2BD6" />
 </LinearLayout>

@@ -81,8 +81,8 @@ Add these OpenGriffies widgets from the iPhone widget gallery:
 Widgets show online names with the green glow, network logos (or plain text
 when logos are off), and unread badges. Tap a chat to open it in the app.
 
-Choose a widget theme in **Accounts → Widgets and chat markers**: Steel,
-Tactical, Leather or Crimson.
+Choose a neon-on-black widget theme in **Accounts → Widgets and chat markers**:
+Neon Cyan, Neon Pink, Neon Violet, Neon Lime or Neon Orange.
 
 ## Privacy and storage
 
