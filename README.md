@@ -1,6 +1,10 @@
 # OpenGriffies
 
-![OpenGriffies — Sniffies + Grindr. One grid.](images/hero.png)
+<p align="center">
+  <img src="images/opengriffies-logo.png" alt="OpenGriffies neon logo" width="260">
+</p>
+
+**Sniffies + Grindr. One grid.**
 
 OpenGriffies is an open-source, unofficial mobile client for Sniffies and Grindr. It brings both services into one app, with features that may otherwise require a paid membership, plus a few extras of its own.
 
@@ -65,7 +69,7 @@ To use the CLI, install [Node.js](https://nodejs.org/) and Git, then run:
 
 ```bash
 npm install -g freebuff
-git clone https://github.com/mitchellorion/opengriffies.git
+git clone https://github.com/mitchellorion/OpenGriffies.git
 cd OpenGriffies
 freebuff
 ```
@@ -73,7 +77,7 @@ freebuff
 Try this review prompt:
 
 ```text
-Audit the iOS and Android app files in mitchellorion/opengriffies, along with related repository files, for malicious or risky code. Look for unfamiliar servers or hardcoded domains, exposed secrets or keys, obfuscated blobs, runtime code downloads, permissions, access to contacts, location, clipboard, microphone or camera, trackers or analytics, disabled TLS or ATS checks, JavaScript bridges in WebViews, shell commands and suspicious dependencies. For each verified finding, give the file and line, a code quote, what it does and its severity. Report only what you can verify, and distinguish expected behavior from actual risks.
+Audit the iOS and Android app files in mitchellorion/OpenGriffies, along with related repository files, for malicious or risky code. Look for unfamiliar servers or hardcoded domains, exposed secrets or keys, obfuscated blobs, runtime code downloads, permissions, access to contacts, location, clipboard, microphone or camera, trackers or analytics, disabled TLS or ATS checks, JavaScript bridges in WebViews, shell commands and suspicious dependencies. For each verified finding, give the file and line, a code quote, what it does and its severity. Report only what you can verify, and distinguish expected behavior from actual risks.
 ```
 
 To ask for help building, try:
@@ -84,7 +88,7 @@ Help me review and build this repository for [Android/iOS]. Identify required de
 
 ## Build from source
 
-The mobile apps are written in Swift for iPhone and Kotlin for Android.
+OpenGriffies is made by CtrlAltOrion. The mobile apps are written in Swift for iPhone and Kotlin for Android.
 
 - **iPhone:** Open `ios/CtrlAltOrion.xcodeproj` in Xcode. The `CtrlAltOrion` scheme builds the app and widgets.
 - **Android:** Open `android/` in Android Studio, or run `gradle assembleStandardRelease` from that directory with JDK 17 and the Android SDK.
