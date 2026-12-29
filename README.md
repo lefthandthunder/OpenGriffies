@@ -65,7 +65,9 @@ The project lists these features as available without a membership:
 
 The project describes sign-ins as stored on the device: in the iPhone Keychain on iOS and in app-private storage on Android. It also says AI keys you add stay on the phone. You can inspect the source and configuration yourself; open source alone is not a guarantee of security.
 
-This project builds on [OpenGrind](https://github.com/search?q=OpenGrind&type=repositories). The author has not personally experienced a ban while experimenting with the Sniffies API, but that does not guarantee your account is safe. Unofficial clients may violate a service's terms and could result in account restrictions or a ban.
+A lot of the important Grindr logic is all thanks to [Open Grind](https://git.opengrind.org/open-grind/open-grind), an open-source Grindr client. Thank you to its authors and contributors. Open Grind also has a read-only copy on [GitHub](https://github.com/open-grind/open-grind).
+
+The author has not personally experienced a ban while experimenting with the Sniffies API, but that does not guarantee your account is safe. Unofficial clients may violate a service's terms and could result in account restrictions or a ban.
 
 ## Review the code
 
@@ -129,3 +131,5 @@ F-Droid users can also use the Donate link on the app page.
 ## License and credit
 
 OpenGriffies is free software under the GNU General Public License v3.0. See [LICENSE](LICENSE). It is an unofficial client and is not affiliated with Sniffies or Grindr.
+
+A lot of the important Grindr logic is all thanks to [Open Grind](https://git.opengrind.org/open-grind/open-grind) and its contributors.
