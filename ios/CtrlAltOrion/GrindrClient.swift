@@ -698,7 +698,7 @@ actor GrindrClient {
             ("X-Nonce", nonce)
         ]
         return try await raw(
-            "POST", "/v6/chat/media/upload?takenOnGrindr=true",
+            "POST", "/v6/chat/media/upload?takenOnGrindr=true", body: nil,
             bytes: (jpeg, "image/jpeg"),
             device: live.device, sessionId: live.sessionId,
             extraHeaders: extraHeaders
