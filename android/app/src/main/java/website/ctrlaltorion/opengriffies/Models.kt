@@ -72,6 +72,8 @@ data class Card(
     val serverFiltered: Set<FilterKey> = emptySet(),
     /** Which linked Sniffies account this card belongs to ("s1".."s7" or "anon"). */
     val accountKey: String = "",
+    /** Grindr Right Now state: "HOSTING", "NOT_HOSTING" or "NOT_ACTIVE". */
+    val rightNow: String? = null,
 )
 
 data class Conversation(
@@ -195,6 +197,54 @@ data class Profile(
     /** Shared or approximate coordinates, when the network sends them. */
     val latitude: Double? = null,
     val longitude: Double? = null,
+    /** Grindr Right Now state: "HOSTING", "NOT_HOSTING" or "NOT_ACTIVE". */
+    val rightNow: String? = null,
+)
+
+/** Your own Grindr Right Now post. `postStatus` is ACTIVE, HIDDEN, EXPIRED and so on. */
+data class RightNowPost(
+    val id: Long,
+    val text: String = "",
+    val hosting: Boolean = false,
+    val postStatus: String = "",
+    val expiration: Long? = null,
+) {
+    val active: Boolean get() = postStatus != "HIDDEN" && postStatus != "EXPIRED"
+}
+
+/** What Grindr hands back after a Right Now photo upload. */
+data class RightNowMedia(val mediaId: Long, val thumbnailUrl: String)
+
+/** One album another profile shared with you (POST /v3/pressie-albums/feed). */
+data class SharedAlbum(
+    val albumId: Long,
+    val name: String = "",
+    val viewable: Boolean = true,
+    val unseen: Boolean = false,
+    val ownerId: Long? = null,
+    val ownerName: String = "",
+    val ownerPhoto: String? = null,
+    val cover: String? = null,
+    val imageCount: Int = 0,
+    val videoCount: Int = 0,
+    val online: Boolean = false,
+)
+
+data class AlbumContent(
+    val contentId: Long,
+    val contentType: String,
+    val url: String,
+    val thumbUrl: String,
+    val isVideo: Boolean = false,
+)
+
+/** An album ready to show. `locked` means these are only blurred paywall previews. */
+data class AlbumDetail(
+    val albumId: Long,
+    val name: String = "",
+    val profileId: Long? = null,
+    val content: List<AlbumContent> = emptyList(),
+    val locked: Boolean = false,
 )
 
 /** One Sniffies blocked pair: the blocked user id, plus the profile pulled with the anonymous burner. */

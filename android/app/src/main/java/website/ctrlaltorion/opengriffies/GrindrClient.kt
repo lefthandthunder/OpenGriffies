@@ -437,6 +437,7 @@ class GrindrClient(session: GrindrSession?, private val persist: (GrindrSession?
                     photo = primaryHash(person)?.let { photoURLs(it) } ?: emptyList(),
                     blurb = (person.str("aboutMe") ?: "").trim().take(400),
                     traits = TraitParsing.grindr(person),
+                    rightNow = person.str("rightNow"),
                 ),
             )
         }
@@ -821,6 +822,7 @@ class GrindrClient(session: GrindrSession?, private val persist: (GrindrSession?
             neighborhood = neighborhood,
             latitude = point?.lat,
             longitude = point?.lng,
+            rightNow = person.str("rightNow"),
         )
     }
 
@@ -938,6 +940,199 @@ class GrindrClient(session: GrindrSession?, private val persist: (GrindrSession?
     private fun viewedEpoch(value: Any?): Long? {
         val n = JSONValue.number(value) ?: return null
         return if (n > 10_000_000_000) n.toLong() else (n * 1000).toLong()
+    }
+
+    // MARK: Right Now
+
+    private fun ownRightNow(data: JSONObject): RightNowPost? {
+        val post = data.optJSONObject("post") ?: data.takeIf { it.opt("id") != null } ?: return null
+        val id = JSONValue.number(post.raw("id"))?.toLong() ?: return null
+        if (id <= 0) return null
+        return RightNowPost(
+            id = id,
+            text = post.str("activeText") ?: "",
+            hosting = post.opt("hosting") == true,
+            postStatus = (post.str("postStatus") ?: "").uppercase(),
+            expiration = Dates.parse(post.raw("expiration"))?.time,
+        )
+    }
+
+    /** How many Right Now posts the account may use. Zero means none. */
+    suspend fun rightNowEntitlements(): Int {
+        val result = call("GET", "/v1/entitlements")
+        if (result.status != 200) return 0
+        val data = result.json() ?: return 0
+        return (JSONValue.number(data.raw("rightNow")) ?: 0.0).toInt().coerceAtLeast(0)
+    }
+
+    /** Your post that is still up, or null when there is none. */
+    suspend fun activeRightNowPost(): RightNowPost? {
+        val result = call("GET", "/v3/rightnow/active-post")
+        if (result.status == 404) return null
+        if (result.status != 200) throw ApiError(result.status, errorMessage(result))
+        val data = result.json() ?: return null
+        val post = ownRightNow(data) ?: return null
+        return post.takeIf { it.postStatus != "EXPIRED" }
+    }
+
+    /** Upload the photo for a Right Now post. Grindr wants a centred square crop. */
+    suspend fun uploadRightNowMedia(jpeg: ByteArray, width: Int, height: Int): RightNowMedia {
+        if (jpeg.isEmpty() || width <= 0 || height <= 0) throw ApiError(400, "That photo couldn't be read.")
+        val side = minOf(width, height)
+        val left = (width - side) / 2
+        val top = (height - side) / 2
+        val query = "?img_1_top=$top&img_1_left=$left&img_1_right=${left + side}&img_1_bottom=${top + side}"
+        val result = call("POST", "/v1/media/upload$query", bytes = jpeg to "image/jpeg")
+        requireOK(result, setOf(200, 201))
+        val data = result.json()
+        val id = JSONValue.number(data?.raw("mediaId"))?.toLong() ?: 0L
+        if (id <= 0) throw ApiError(502, "Grindr did not accept the photo upload.")
+        return RightNowMedia(mediaId = id, thumbnailUrl = data?.str("thumbnailUrl") ?: "")
+    }
+
+    private fun rightNowMedia(mediaId: Long?): JSONArray {
+        val arr = JSONArray()
+        if (mediaId != null) {
+            arr.put(JSONObject().put("type", "image_v1").put("data", JSONObject().put("id", mediaId)))
+        }
+        return arr
+    }
+
+    private fun rightNowText(text: String): String {
+        val clean = text.trim()
+        if (clean.length > 140) throw ApiError(400, "Right Now text can be up to 140 characters.")
+        return clean
+    }
+
+    /** Put a post up. `hosting` adds the purple house emblem. */
+    suspend fun createRightNowPost(text: String, hosting: Boolean, mediaId: Long?): RightNowPost? {
+        val clean = rightNowText(text)
+        val point = savedGeohash?.let { Geohash.decode(it) }
+        val body = JSONObject()
+            .put("text", if (clean.isEmpty()) JSONObject.NULL else clean)
+            .put("shareLocation", if (point == null) "NONE" else "DISTANCE_ONLY")
+            .put("lat", point?.lat ?: JSONObject.NULL)
+            .put("lon", point?.lng ?: JSONObject.NULL)
+            .put("locationRadius", JSONObject.NULL)
+            .put("media", rightNowMedia(mediaId))
+            .put("hosting", hosting)
+            .put("sharedFields", JSONArray())
+        val result = call("POST", "/v3/rightnow/posts", body)
+        requireOK(result, setOf(200, 201))
+        return result.json()?.let { ownRightNow(it) }
+    }
+
+    /** Change your post. `hidden = true` takes it down. `mediaId = null` leaves no photo. */
+    suspend fun updateRightNowPost(id: Long, text: String, hosting: Boolean, mediaId: Long?, hidden: Boolean? = null): RightNowPost? {
+        val clean = rightNowText(text)
+        val patch = JSONObject()
+            .put("text", if (clean.isEmpty()) JSONObject.NULL else clean)
+            .put("hosting", hosting)
+            .put("media", rightNowMedia(mediaId))
+            .put("sharedFields", JSONArray())
+        if (hidden != null) patch.put("hidden", hidden)
+        val result = call("PATCH", "/v3/rightnow/posts/$id", patch)
+        requireOK(result, setOf(200, 201, 204))
+        return result.json()?.let { ownRightNow(it) }
+    }
+
+    // MARK: Albums
+
+    private fun safeHttps(value: Any?): String? {
+        val text = value as? String ?: return null
+        if (text.isEmpty() || text.length > 4000) return null
+        val url = try { java.net.URL(text) } catch (e: Exception) { return null }
+        if (url.protocol != "https" || url.userInfo != null) return null
+        return text
+    }
+
+    /** Albums other profiles shared with you (POST /v3/pressie-albums/feed). */
+    suspend fun sharedAlbums(): List<SharedAlbum> {
+        val result = requireOK(call("POST", "/v3/pressie-albums/feed", JSONObject()))
+        val data = result.json() ?: throw ApiError(502, "Grindr returned an unreadable album list.")
+        val out = ArrayList<SharedAlbum>()
+        for (item in data.objs("sharedAlbums")) {
+            val albumId = JSONValue.number(item.raw("albumId"))?.toLong() ?: continue
+            if (albumId <= 0 || out.any { it.albumId == albumId }) continue
+            val cover = item.obj("coverContent")
+            val profile = item.obj("profile")
+            val ownerId = profile?.digits("profileId")?.toLongOrNull() ?: item.digits("ownerProfileId")?.toLongOrNull()
+            val until = Dates.parse(profile?.raw("onlineUntil"))?.time
+            out.add(
+                SharedAlbum(
+                    albumId = albumId,
+                    name = (item.str("name") ?: "").trim().take(80),
+                    viewable = item.opt("albumViewable") != false,
+                    unseen = item.opt("hasUnseenContent") == true,
+                    ownerId = ownerId,
+                    ownerName = (profile?.str("name") ?: "").trim().take(40),
+                    ownerPhoto = safeHttps(profile?.raw("profileUrl")),
+                    cover = safeHttps(cover?.raw("location")) ?: safeHttps(cover?.raw("coverContent")),
+                    imageCount = (JSONValue.number(item.raw("imageCount")) ?: 0.0).toInt(),
+                    videoCount = (JSONValue.number(item.raw("videoCount")) ?: 0.0).toInt(),
+                    online = until != null && until > System.currentTimeMillis(),
+                ),
+            )
+        }
+        return out
+    }
+
+    /** Open a shared album. Locked or expired albums come back with no content. */
+    suspend fun album(albumId: Long): AlbumDetail {
+        val result = requireOK(call("GET", "/v2/albums/$albumId"))
+        val data = result.json() ?: throw ApiError(502, "Grindr returned an unreadable album.")
+        val content = ArrayList<AlbumContent>()
+        for (item in data.objs("content")) {
+            val kind = (item.str("contentType") ?: "").lowercase()
+            val url = safeHttps(item.raw("url")) ?: continue
+            val thumb = safeHttps(item.raw("thumbUrl")) ?: safeHttps(item.raw("coverUrl")) ?: url
+            val cid = JSONValue.number(item.raw("contentId"))?.toLong() ?: -(content.size + 1).toLong()
+            if (content.any { it.contentId == cid }) continue
+            content.add(AlbumContent(contentId = cid, contentType = kind, url = url, thumbUrl = thumb, isVideo = kind.startsWith("video/")))
+        }
+        return AlbumDetail(
+            albumId = JSONValue.number(data.raw("albumId"))?.toLong() ?: albumId,
+            name = (data.str("albumName") ?: data.str("name") ?: "").trim(),
+            profileId = data.digits("profileId")?.toLongOrNull(),
+            content = content,
+        )
+    }
+
+    /** Tells Grindr you opened a shared album. Best effort. */
+    suspend fun markAlbumViewed(albumId: Long) {
+        try {
+            call("GET", "/v3/albums/$albumId/view")
+        } catch (e: Exception) {
+            // Marking a view is best effort.
+        }
+    }
+
+    /** Blurred teaser previews for an album the account cannot open. */
+    suspend fun paywallAlbum(albumId: Long, ownerId: Long?): AlbumDetail? {
+        suspend fun find(counterparty: Any): JSONObject? {
+            val result = call("POST", "/v3/pressie-albums/feed/paywall/", JSONObject().put("counterpartyId", counterparty))
+            if (result.status != 200) return null
+            val data = result.json() ?: return null
+            return data.objs("albumPaywallContent").firstOrNull { JSONValue.number(it.raw("albumId"))?.toLong() == albumId }
+        }
+        val entry = (if (ownerId != null) find(ownerId) else null) ?: find(JSONObject.NULL)
+        val urls = ArrayList<String>()
+        val seen = HashSet<String>()
+        val list = entry?.arr("paywallUrls")
+        if (list != null) {
+            for (i in 0 until list.length()) {
+                val url = safeHttps(list.opt(i)) ?: continue
+                if (seen.add(url.substringBefore('?'))) urls.add(url)
+            }
+        }
+        safeHttps(entry?.raw("paywallCoverUrl"))?.let { url ->
+            if (seen.add(url.substringBefore('?'))) urls.add(url)
+        }
+        if (urls.isEmpty()) return null
+        val content = urls.mapIndexed { i, url ->
+            AlbumContent(contentId = -(i + 1).toLong(), contentType = "image/jpeg", url = url, thumbUrl = url)
+        }
+        return AlbumDetail(albumId = albumId, profileId = ownerId, content = content, locked = true)
     }
 
     suspend fun markRead(conversationId: String, messageId: String) {

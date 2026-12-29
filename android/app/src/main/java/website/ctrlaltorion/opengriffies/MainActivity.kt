@@ -49,6 +49,8 @@ sealed class Screen {
     data object Filters : Screen()
     data object MapPicker : Screen()
     data object Views : Screen()
+    data object Albums : Screen()
+    data class Album(val item: SharedAlbum) : Screen()
     data object BlockedPairs : Screen()
     data class Spot(val spot: ProfileSpot) : Screen()
 }
@@ -261,6 +263,17 @@ fun Root(
                     onBack = { stack = stack.dropLast(1) },
                     onOpenProfile = { stack = stack + Screen.Profile(it) },
                 )
+                Screen.Albums -> AlbumsScreen(
+                    model = model,
+                    onBack = { stack = stack.dropLast(1) },
+                    onOpen = { stack = stack + Screen.Album(it) },
+                )
+                is Screen.Album -> AlbumScreen(
+                    model = model,
+                    item = current.item,
+                    onBack = { stack = stack.dropLast(1) },
+                    onOpenPhoto = { photoView = it },
+                )
                 Screen.BlockedPairs -> BlockedPairsScreen(
                     model = model,
                     onBack = { stack = stack.dropLast(1) },
@@ -342,6 +355,7 @@ fun Root(
                             onEditProfile = { key -> stack = stack + Screen.EditProfile(key) },
                             onMap = { stack = stack + Screen.MapPicker },
                             onViews = { stack = stack + Screen.Views },
+                            onOpenAlbums = { stack = stack + Screen.Albums },
                             onBlocked = { stack = stack + Screen.BlockedPairs },
                         )
                     }

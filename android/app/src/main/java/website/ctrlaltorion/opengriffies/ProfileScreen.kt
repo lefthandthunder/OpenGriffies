@@ -187,6 +187,16 @@ fun ProfileScreen(
                     )
                     SourceTag(card.source)
                 }
+                rightNowLabel(profile?.rightNow ?: card.rightNow)?.let { label ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(GrindrHostingPurple.copy(alpha = 0.16f)).padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(label, color = GrindrHostingPurple, fontWeight = FontWeight.Bold)
+                    }
+                }
                 spot?.let { s ->
                     Row(
                         Modifier

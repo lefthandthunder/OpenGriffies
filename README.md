@@ -31,6 +31,8 @@ We make these features available without a membership:
 - Read receipts
 - Additional filters
 - iOS widgets for recent chats and stats
+- Right Now posts, including the purple Hosting emblem and a Hosting badge on profiles
+- Albums that other profiles shared with you, with blurred previews for locked albums
 - Location spoofing
 
 ### Sniffies

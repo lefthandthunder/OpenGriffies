@@ -310,6 +310,31 @@ object Geohash {
     fun isValid(value: String?): Boolean =
         value != null && value.length == 12 && value.all { alphabet.contains(it) }
 
+    /** The centre point of a geohash. */
+    fun decode(value: String): LatLng? {
+        if (value.isEmpty() || value.any { !alphabet.contains(it) }) return null
+        var latLo = -90.0
+        var latHi = 90.0
+        var lngLo = -180.0
+        var lngHi = 180.0
+        var even = true
+        for (c in value) {
+            val index = alphabet.indexOf(c)
+            if (index < 0) return null
+            for (mask in intArrayOf(16, 8, 4, 2, 1)) {
+                if (even) {
+                    val mid = (lngLo + lngHi) / 2
+                    if (index and mask != 0) lngLo = mid else lngHi = mid
+                } else {
+                    val mid = (latLo + latHi) / 2
+                    if (index and mask != 0) latLo = mid else latHi = mid
+                }
+                even = !even
+            }
+        }
+        return LatLng((latLo + latHi) / 2, (lngLo + lngHi) / 2)
+    }
+
     /** Grindr locks an account when its location is set inside the UK. */
     fun inUK(lat: Double, lng: Double): Boolean = lat in 49.5..61.0 && lng in -8.5..2.0
 }

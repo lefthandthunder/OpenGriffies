@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 struct GrindrSession: Codable {
     var email: String
@@ -436,7 +437,8 @@ actor GrindrClient {
                 conversationId: nil,
                 unread: 0,
                 traits: TraitParsing.grindr(person),
-                serverFiltered: query.applied
+                serverFiltered: query.applied,
+                rightNow: person.str("rightNow")
             ))
         }
         return cards
@@ -759,6 +761,210 @@ actor GrindrClient {
         return GrindrViews(total: max(total, unlocked.count + locked.count), unlocked: unlocked, locked: locked)
     }
 
+    // MARK: Right Now
+
+    private static func safeHTTPS(_ value: Any?) -> URL? {
+        guard let text = value as? String, !text.isEmpty, text.count <= 4000,
+              let url = URL(string: text), url.scheme == "https", url.user == nil else { return nil }
+        return url
+    }
+
+    private static func ownRightNow(_ data: JSONObject) -> RightNowPost? {
+        let post = data.obj("post") ?? (data["id"] != nil ? data : nil)
+        guard let post, let id = JSONValue.number(post["id"]).map({ Int64($0) }), id > 0 else { return nil }
+        return RightNowPost(
+            id: id,
+            text: post.str("activeText") ?? "",
+            hosting: post["hosting"] as? Bool ?? false,
+            postStatus: (post.str("postStatus") ?? "").uppercased(),
+            expiration: Dates.parse(post["expiration"])
+        )
+    }
+
+    /// How many Right Now posts the account may use. Zero means none.
+    func rightNowEntitlements() async -> Int {
+        guard let result = try? await call("GET", "/v1/entitlements"), result.status == 200,
+              let data = JSON.object(result.data) else { return 0 }
+        return max(0, Int(JSONValue.number(data["rightNow"]) ?? 0))
+    }
+
+    /// Your post that is still up, or nil when there is none.
+    func activeRightNowPost() async throws -> RightNowPost? {
+        let result = try await call("GET", "/v3/rightnow/active-post")
+        if result.status == 404 { return nil }
+        guard result.status == 200 else {
+            throw ApiError(status: result.status, message: Self.errorMessage(result))
+        }
+        guard let data = JSON.object(result.data), let post = Self.ownRightNow(data) else { return nil }
+        return post.postStatus == "EXPIRED" ? nil : post
+    }
+
+    /// Upload the photo for a Right Now post. Grindr wants a centred square crop.
+    func uploadRightNowMedia(_ jpeg: Data) async throws -> RightNowMedia {
+        guard let image = UIImage(data: jpeg), image.size.width > 0, image.size.height > 0 else {
+            throw ApiError(status: 400, message: "That photo couldn't be read.")
+        }
+        let width = Int(image.size.width.rounded()), height = Int(image.size.height.rounded())
+        let side = min(width, height)
+        let left = (width - side) / 2
+        let top = (height - side) / 2
+        let query = "?img_1_top=\(top)&img_1_left=\(left)&img_1_right=\(left + side)&img_1_bottom=\(top + side)"
+        let result = try await call("POST", "/v1/media/upload\(query)", bytes: (jpeg, "image/jpeg"))
+        _ = try requireOK(result, [200, 201])
+        guard let data = JSON.object(result.data),
+              let id = JSONValue.number(data["mediaId"]).map({ Int64($0) }), id > 0 else {
+            throw ApiError(status: 502, message: "Grindr did not accept the photo upload.")
+        }
+        return RightNowMedia(mediaId: id, thumbnailUrl: data.str("thumbnailUrl") ?? "")
+    }
+
+    private static func rightNowMedia(_ mediaId: Int64?) -> [[String: Any]] {
+        guard let mediaId else { return [] }
+        return [["type": "image_v1", "data": ["id": mediaId]]]
+    }
+
+    private static func cleanRightNowText(_ text: String) throws -> String {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard clean.count <= 140 else {
+            throw ApiError(status: 400, message: "Right Now text can be up to 140 characters.")
+        }
+        return clean
+    }
+
+    /// Put a post up. `hosting` adds the purple house emblem.
+    func createRightNowPost(text: String, hosting: Bool, mediaId: Int64?) async throws -> RightNowPost? {
+        let clean = try Self.cleanRightNowText(text)
+        let point = session.flatMap { Geohash.isValid($0.geohash) ? Geohash.decode($0.geohash) : nil }
+        let textValue: Any = clean.isEmpty ? NSNull() : clean
+        let latValue: Any = point.map { $0.lat } ?? NSNull()
+        let lonValue: Any = point.map { $0.lng } ?? NSNull()
+        let body: JSONObject = [
+            "text": textValue,
+            "shareLocation": point == nil ? "NONE" : "DISTANCE_ONLY",
+            "lat": latValue,
+            "lon": lonValue,
+            "locationRadius": NSNull(),
+            "media": Self.rightNowMedia(mediaId),
+            "hosting": hosting,
+            "sharedFields": [Any](),
+        ]
+        let result = try await call("POST", "/v3/rightnow/posts", body: body)
+        _ = try requireOK(result, [200, 201])
+        return JSON.object(result.data).flatMap { Self.ownRightNow($0) }
+    }
+
+    /// Change your post. `hidden: true` takes it down. `mediaId: nil` leaves no photo.
+    func updateRightNowPost(id: Int64, text: String, hosting: Bool, mediaId: Int64?, hidden: Bool? = nil) async throws -> RightNowPost? {
+        let clean = try Self.cleanRightNowText(text)
+        let textValue: Any = clean.isEmpty ? NSNull() : clean
+        var patch: JSONObject = [
+            "text": textValue,
+            "hosting": hosting,
+            "media": Self.rightNowMedia(mediaId),
+            "sharedFields": [Any](),
+        ]
+        if let hidden { patch["hidden"] = hidden }
+        let result = try await call("PATCH", "/v3/rightnow/posts/\(id)", body: patch)
+        _ = try requireOK(result, [200, 201, 204])
+        return JSON.object(result.data).flatMap { Self.ownRightNow($0) }
+    }
+
+    // MARK: Albums
+
+    /// Albums other profiles shared with you (POST /v3/pressie-albums/feed).
+    func sharedAlbums() async throws -> [SharedAlbum] {
+        let result = try requireOK(try await call("POST", "/v3/pressie-albums/feed", body: [String: Any]()))
+        guard let data = JSON.object(result.data) else {
+            throw ApiError(status: 502, message: "Grindr returned an unreadable album list.")
+        }
+        var out: [SharedAlbum] = []
+        for item in data.objs("sharedAlbums") {
+            guard let albumId = JSONValue.number(item["albumId"]).map({ Int64($0) }), albumId > 0,
+                  !out.contains(where: { $0.albumId == albumId }) else { continue }
+            let cover = item.obj("coverContent")
+            let profile = item.obj("profile")
+            let ownerId = (profile?.digits("profileId") ?? item.digits("ownerProfileId")).flatMap { Int64($0) }
+            out.append(SharedAlbum(
+                albumId: albumId,
+                name: String((item.str("name") ?? "").trimmingCharacters(in: .whitespaces).prefix(80)),
+                viewable: item["albumViewable"] as? Bool ?? true,
+                unseen: item["hasUnseenContent"] as? Bool ?? false,
+                ownerId: ownerId,
+                ownerName: String((profile?.str("name") ?? "").trimmingCharacters(in: .whitespaces).prefix(40)),
+                ownerPhoto: Self.safeHTTPS(profile?["profileUrl"]),
+                cover: Self.safeHTTPS(cover?["location"]) ?? Self.safeHTTPS(cover?["coverContent"]),
+                imageCount: Int(JSONValue.number(item["imageCount"]) ?? 0),
+                videoCount: Int(JSONValue.number(item["videoCount"]) ?? 0),
+                online: Dates.parse(profile?["onlineUntil"]).map { $0 > Date() } ?? false
+            ))
+        }
+        return out
+    }
+
+    /// Open a shared album. Locked or expired albums come back with no content.
+    func album(_ albumId: Int64) async throws -> AlbumDetail {
+        let result = try requireOK(try await call("GET", "/v2/albums/\(albumId)"))
+        guard let data = JSON.object(result.data) else {
+            throw ApiError(status: 502, message: "Grindr returned an unreadable album.")
+        }
+        var content: [AlbumContent] = []
+        for item in data.objs("content") {
+            let kind = (item.str("contentType") ?? "").lowercased()
+            guard let url = Self.safeHTTPS(item["url"]) else { continue }
+            let thumb = Self.safeHTTPS(item["thumbUrl"]) ?? Self.safeHTTPS(item["coverUrl"]) ?? url
+            let cid = JSONValue.number(item["contentId"]).map { Int64($0) } ?? -Int64(content.count + 1)
+            if content.contains(where: { $0.contentId == cid }) { continue }
+            content.append(AlbumContent(
+                contentId: cid,
+                contentType: kind,
+                url: url,
+                thumbUrl: thumb,
+                isVideo: kind.hasPrefix("video/")
+            ))
+        }
+        return AlbumDetail(
+            albumId: JSONValue.number(data["albumId"]).map { Int64($0) } ?? albumId,
+            name: (data.str("albumName") ?? data.str("name") ?? "").trimmingCharacters(in: .whitespaces),
+            profileId: data.digits("profileId").flatMap { Int64($0) },
+            content: content,
+            locked: false
+        )
+    }
+
+    /// Tells Grindr you opened a shared album. Best effort.
+    func markAlbumViewed(_ albumId: Int64) async {
+        _ = try? await call("GET", "/v3/albums/\(albumId)/view")
+    }
+
+    /// Blurred teaser previews for an album the account cannot open.
+    func paywallAlbum(_ albumId: Int64, ownerId: Int64?) async -> AlbumDetail? {
+        func find(_ counterparty: Any) async -> JSONObject? {
+            guard let result = try? await call("POST", "/v3/pressie-albums/feed/paywall/", body: ["counterpartyId": counterparty]),
+                  result.status == 200, let data = JSON.object(result.data) else { return nil }
+            return data.objs("albumPaywallContent").first {
+                JSONValue.number($0["albumId"]).map { Int64($0) } == albumId
+            }
+        }
+        var entry: JSONObject?
+        if let ownerId { entry = await find(ownerId) }
+        if entry == nil { entry = await find(NSNull()) }
+        var urls: [URL] = []
+        var seen: Set<String> = []
+        func add(_ value: Any?) {
+            guard let url = Self.safeHTTPS(value) else { return }
+            let key = url.absoluteString.split(separator: "?").first.map(String.init) ?? url.absoluteString
+            guard seen.insert(key).inserted else { return }
+            urls.append(url)
+        }
+        for value in entry?.arr("paywallUrls") ?? [] { add(value) }
+        add(entry?["paywallCoverUrl"])
+        guard !urls.isEmpty else { return nil }
+        let content = urls.enumerated().map { index, url in
+            AlbumContent(contentId: -Int64(index + 1), contentType: "image/jpeg", url: url, thumbUrl: url, isVideo: false)
+        }
+        return AlbumDetail(albumId: albumId, name: "", profileId: ownerId, content: content, locked: true)
+    }
+
     // MARK: Profiles
 
     func profile(_ userId: String, card: Card?) async throws -> Profile {
@@ -800,7 +1006,8 @@ actor GrindrClient {
             conversationId: nil,
             neighborhood: neighborhood,
             latitude: point?.lat,
-            longitude: point?.lng
+            longitude: point?.lng,
+            rightNow: person.str("rightNow")
         )
     }
 

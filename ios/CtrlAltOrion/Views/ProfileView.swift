@@ -59,6 +59,19 @@ struct ProfileView: View {
                         Spacer()
                         SourceTag(source: card.source, tint: model.accountColor(card.source == .grindr ? "grindr" : (card.accountKey.isEmpty ? nil : card.accountKey)))
                     }
+                    if let label = rightNowLabel(profile?.rightNow ?? card.rightNow) {
+                        HStack(spacing: 8) {
+                            Image(systemName: label == "Hosting" ? "house.fill" : "bolt.fill")
+                                .foregroundStyle(Color.cbHosting)
+                            Text(label)
+                                .font(.subheadline.bold())
+                                .foregroundStyle(Color.cbHosting)
+                            Spacer()
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.cbHosting.opacity(0.16), in: RoundedRectangle(cornerRadius: 12))
+                    }
                     if let spot {
                         NavigationLink(value: Route.profileSpot(spot)) {
                             HStack(spacing: 12) {

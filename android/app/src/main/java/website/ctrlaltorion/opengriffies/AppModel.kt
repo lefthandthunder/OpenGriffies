@@ -193,6 +193,18 @@ class AppModel(context: Context) {
     private var rawViews: GrindrViews? = null
     private var viewsFetchedAt: Long = 0L
 
+    // Grindr Right Now and shared albums
+    var rightNowPost by mutableStateOf<RightNowPost?>(null)
+        private set
+    var rightNowRemaining by mutableStateOf<Int?>(null)
+        private set
+    var rightNowBusy by mutableStateOf(false)
+        private set
+    var sharedAlbums by mutableStateOf<List<SharedAlbum>>(emptyList())
+        private set
+    var loadingAlbums by mutableStateOf(false)
+        private set
+
     var harem by mutableStateOf<List<HaremProfile>>(emptyList())
         private set
 
@@ -670,6 +682,9 @@ class AppModel(context: Context) {
                 grindrViews = null
                 viewsWarning = null
                 viewsFetchedAt = 0L
+                rightNowPost = null
+                rightNowRemaining = null
+                sharedAlbums = emptyList()
                 WidgetSync.sync(appContext, this)
             }
             Source.sniffies -> {
@@ -1056,6 +1071,117 @@ class AppModel(context: Context) {
         val fresh = activeSniffies.sendPlaceMessage(placeId, text)
         refreshPlaces()
         return fresh
+    }
+
+    // MARK: Right Now and albums (Grindr)
+
+    /** True when a Right Now post is up, not hidden or expired. */
+    val rightNowActive: Boolean get() = rightNowPost?.active == true
+
+    suspend fun refreshRightNow() {
+        if (!grindr.signedIn) {
+            rightNowPost = null
+            rightNowRemaining = null
+            return
+        }
+        try {
+            rightNowPost = grindr.activeRightNowPost()
+            rightNowRemaining = grindr.rightNowEntitlements()
+        } catch (e: Exception) {
+            // Keep the last known post so the card can still offer End post.
+        }
+    }
+
+    private fun jpegSize(data: ByteArray): Pair<Int, Int>? {
+        if (data.isEmpty()) return null
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+        return if (bounds.outWidth > 0 && bounds.outHeight > 0) bounds.outWidth to bounds.outHeight else null
+    }
+
+    /** Create or edit your Right Now post. `hosting` adds the purple house emblem. */
+    suspend fun saveRightNow(text: String, hosting: Boolean, jpeg: ByteArray?) {
+        if (rightNowBusy) return
+        rightNowBusy = true
+        try {
+            var mediaId: Long? = null
+            if (jpeg != null && jpeg.isNotEmpty()) {
+                val size = jpegSize(jpeg) ?: throw ApiError(400, "That photo couldn't be read.")
+                mediaId = grindr.uploadRightNowMedia(jpeg, size.first, size.second).mediaId
+            }
+            val current = rightNowPost
+            if (current != null) {
+                grindr.updateRightNowPost(
+                    id = current.id,
+                    text = text,
+                    hosting = hosting,
+                    mediaId = mediaId,
+                    hidden = if (current.active) null else false,
+                )
+            } else {
+                grindr.createRightNowPost(text, hosting, mediaId)
+            }
+            refreshRightNow()
+        } finally {
+            rightNowBusy = false
+        }
+    }
+
+    suspend fun endRightNow() {
+        val current = rightNowPost ?: return
+        if (rightNowBusy) return
+        rightNowBusy = true
+        try {
+            grindr.updateRightNowPost(current.id, current.text, current.hosting, null, hidden = true)
+            refreshRightNow()
+        } finally {
+            rightNowBusy = false
+        }
+    }
+
+    suspend fun setRightNowHosting(hosting: Boolean) {
+        val current = rightNowPost ?: return
+        if (rightNowBusy) return
+        rightNowBusy = true
+        try {
+            grindr.updateRightNowPost(current.id, current.text, hosting, null)
+            refreshRightNow()
+        } finally {
+            rightNowBusy = false
+        }
+    }
+
+    /** Refresh the list of albums other people shared with you. */
+    suspend fun loadAlbums() {
+        if (!grindr.signedIn) {
+            sharedAlbums = emptyList()
+            return
+        }
+        loadingAlbums = true
+        try {
+            sharedAlbums = grindr.sharedAlbums()
+        } finally {
+            loadingAlbums = false
+        }
+    }
+
+    /** Open a shared album. Falls back to blurred previews when the album is locked. */
+    suspend fun openAlbum(item: SharedAlbum): AlbumDetail {
+        var album: AlbumDetail? = null
+        if (item.viewable) {
+            album = try {
+                grindr.album(item.albumId)
+            } catch (e: ApiError) {
+                if (e.status == 403) null else throw e
+            }
+        }
+        if (album != null && album.content.isNotEmpty()) {
+            grindr.markAlbumViewed(item.albumId)
+            return album
+        }
+        val preview = grindr.paywallAlbum(item.albumId, item.ownerId)
+        if (preview != null && preview.content.isNotEmpty()) return preview
+        throw ApiError(404, "This album is locked or has expired.")
     }
 
     // MARK: Views (Viewed Me)

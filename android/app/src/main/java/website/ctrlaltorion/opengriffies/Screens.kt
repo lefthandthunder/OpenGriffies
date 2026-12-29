@@ -906,6 +906,20 @@ fun CardCell(card: Card, accent: Color? = null, onClick: () -> Unit) {
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
+        rightNowLabel(card.rightNow)?.let { label ->
+            Text(
+                label,
+                color = GrindrHostingPurple,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(4.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.68f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
         Box(
             Modifier
                 .align(Alignment.BottomStart)

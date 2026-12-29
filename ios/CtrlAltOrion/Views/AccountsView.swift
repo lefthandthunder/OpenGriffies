@@ -30,6 +30,9 @@ struct AccountsView: View {
             VStack(spacing: 16) {
                 SniffiesAccountsSection()
                 SignInCard(source: .grindr)
+                if model.grindrEmail != nil {
+                    RightNowAccountsSection()
+                }
                 AnonymousProfileCard()
 
                 VStack(alignment: .leading, spacing: 10) {

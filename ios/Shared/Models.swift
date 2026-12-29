@@ -58,6 +58,8 @@ struct Card: Identifiable, Hashable {
     var serverFiltered: Set<FilterKey> = []
     /// Sniffies account slot that fetched this profile ("s1"..."s7" or "anon").
     var accountKey: String = ""
+    /// Grindr Right Now state: "HOSTING", "NOT_HOSTING" or "NOT_ACTIVE".
+    var rightNow: String? = nil
 }
 
 /// Body, position and tribe as the desktop app's shared slugs, so one filter fits both networks.
@@ -217,6 +219,59 @@ struct Profile: Identifiable {
     /// Shared or approximate coordinates, when the network sends them.
     var latitude: Double? = nil
     var longitude: Double? = nil
+    /// Grindr Right Now state: "HOSTING", "NOT_HOSTING" or "NOT_ACTIVE".
+    var rightNow: String? = nil
+}
+
+/// Your own Grindr Right Now post. `postStatus` is ACTIVE, HIDDEN, EXPIRED and so on.
+struct RightNowPost: Equatable {
+    let id: Int64
+    var text: String
+    var hosting: Bool
+    var postStatus: String
+    var expiration: Date?
+    var isActive: Bool { postStatus != "HIDDEN" && postStatus != "EXPIRED" }
+}
+
+/// What Grindr hands back after a Right Now photo upload.
+struct RightNowMedia: Equatable {
+    let mediaId: Int64
+    let thumbnailUrl: String
+}
+
+/// One album another profile shared with you (POST /v3/pressie-albums/feed).
+struct SharedAlbum: Identifiable, Hashable {
+    let albumId: Int64
+    let name: String
+    let viewable: Bool
+    let unseen: Bool
+    let ownerId: Int64?
+    let ownerName: String
+    let ownerPhoto: URL?
+    let cover: URL?
+    let imageCount: Int
+    let videoCount: Int
+    let online: Bool
+    var id: Int64 { albumId }
+}
+
+struct AlbumContent: Identifiable, Hashable {
+    let contentId: Int64
+    let contentType: String
+    let url: URL
+    let thumbUrl: URL
+    let isVideo: Bool
+    var id: Int64 { contentId }
+}
+
+/// An album ready to show. `locked` means these are only blurred paywall previews.
+struct AlbumDetail: Identifiable {
+    let albumId: Int64
+    let name: String
+    let profileId: Int64?
+    let content: [AlbumContent]
+    let locked: Bool
+    var id: Int64 { albumId }
 }
 
 /// One Sniffies blocked pair: the blocked user id, plus the profile pulled with the anonymous burner.

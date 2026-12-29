@@ -62,6 +62,7 @@ fun AccountsScreen(
     onEditProfile: (String) -> Unit,
     onMap: () -> Unit,
     onViews: () -> Unit,
+    onOpenAlbums: () -> Unit,
     onBlocked: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -155,6 +156,7 @@ fun AccountsScreen(
                 AccountColorPicker(model, "grindr")
             }
             OutlinedButton(onClick = onViews, modifier = Modifier.fillMaxWidth()) { Text("Recent views (Grindr)") }
+            RightNowSection(model, onOpenAlbums = onOpenAlbums)
         }
 
         var neutralIcon by remember(context) { mutableStateOf(LauncherIcon.isNeutral(context)) }

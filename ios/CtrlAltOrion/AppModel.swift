@@ -78,6 +78,12 @@ final class AppModel: ObservableObject {
     private var rawViews: GrindrViews?
     private var viewsFetchedAt: Date?
     private var viewsTask: Task<Void, Never>?
+    // Grindr Right Now and shared albums
+    @Published private(set) var rightNowPost: RightNowPost?
+    @Published private(set) var rightNowRemaining: Int?
+    @Published private(set) var rightNowBusy = false
+    @Published private(set) var sharedAlbums: [SharedAlbum] = []
+    @Published private(set) var loadingAlbums = false
     /// Conversation ids with their own AI auto-reply switch turned on.
     @Published private(set) var individualChats: Set<String> = []
 
@@ -387,6 +393,7 @@ final class AppModel: ObservableObject {
         if source == .grindr, locationMode != .home, let point = livePoint {
             _ = try? await moveGrindr(lat: point.lat, lng: point.lng)
         }
+        if source == .grindr { await refreshRightNow() }
         await refreshAll()
     }
 
@@ -421,6 +428,9 @@ final class AppModel: ObservableObject {
             clearSniffiesData()
         case .grindr:
             await grindr.logout()
+            rightNowPost = nil
+            rightNowRemaining = nil
+            sharedAlbums = []
         }
         await syncAccounts()
         cards.removeAll { $0.source == source }
@@ -846,6 +856,85 @@ final class AppModel: ObservableObject {
         await checkAway(all, generation: generation)
         guard generation == sniffiesInboxGeneration else { return }
         Task { await WidgetSync.shared.handle(conversations: all, model: self, generation: generation) }
+    }
+
+    // MARK: Right Now and albums (Grindr)
+
+    func refreshRightNow() async {
+        guard await grindr.signedIn else {
+            rightNowPost = nil
+            rightNowRemaining = nil
+            return
+        }
+        rightNowPost = try? await grindr.activeRightNowPost()
+        rightNowRemaining = await grindr.rightNowEntitlements()
+    }
+
+    /// Create or edit your Right Now post. `hosting` adds the purple house emblem.
+    func saveRightNow(text: String, hosting: Bool, photo: Data?) async throws {
+        guard !rightNowBusy else { return }
+        rightNowBusy = true
+        defer { rightNowBusy = false }
+        var mediaId: Int64?
+        if let photo, !photo.isEmpty {
+            mediaId = try await grindr.uploadRightNowMedia(photo).mediaId
+        }
+        if let current = rightNowPost {
+            _ = try await grindr.updateRightNowPost(
+                id: current.id, text: text, hosting: hosting, mediaId: mediaId,
+                hidden: current.isActive ? nil : false
+            )
+        } else {
+            _ = try await grindr.createRightNowPost(text: text, hosting: hosting, mediaId: mediaId)
+        }
+        await refreshRightNow()
+    }
+
+    func endRightNow() async throws {
+        guard let current = rightNowPost, !rightNowBusy else { return }
+        rightNowBusy = true
+        defer { rightNowBusy = false }
+        _ = try await grindr.updateRightNowPost(id: current.id, text: current.text, hosting: current.hosting, mediaId: nil, hidden: true)
+        await refreshRightNow()
+    }
+
+    func setRightNowHosting(_ hosting: Bool) async throws {
+        guard let current = rightNowPost, !rightNowBusy else { return }
+        rightNowBusy = true
+        defer { rightNowBusy = false }
+        _ = try await grindr.updateRightNowPost(id: current.id, text: current.text, hosting: hosting, mediaId: nil)
+        await refreshRightNow()
+    }
+
+    /// Refresh the list of albums other people shared with you.
+    func loadAlbums() async throws {
+        guard await grindr.signedIn else {
+            sharedAlbums = []
+            return
+        }
+        loadingAlbums = true
+        defer { loadingAlbums = false }
+        sharedAlbums = try await grindr.sharedAlbums()
+    }
+
+    /// Open a shared album. Falls back to blurred previews when the album is locked.
+    func openAlbum(_ item: SharedAlbum) async throws -> AlbumDetail {
+        var album: AlbumDetail?
+        if item.viewable {
+            do {
+                album = try await grindr.album(item.albumId)
+            } catch let error as ApiError where error.status == 403 {
+                album = nil
+            }
+        }
+        if let album, !album.content.isEmpty {
+            await grindr.markAlbumViewed(item.albumId)
+            return album
+        }
+        if let preview = await grindr.paywallAlbum(item.albumId, ownerId: item.ownerId), !preview.content.isEmpty {
+            return preview
+        }
+        throw ApiError(status: 404, message: "This album is locked or has expired.")
     }
 
     /// Load Grindr's Recent Views list. Grindr decides what each plan can see.
