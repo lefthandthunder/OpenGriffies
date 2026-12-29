@@ -2,7 +2,14 @@ package website.ctrlaltorion.opengriffies
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.KeyFactory
+import java.security.KeyPairGenerator
+import java.security.MessageDigest
+import java.security.PrivateKey
 import java.security.SecureRandom
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.PKCS8EncodedKeySpec
 import java.util.TimeZone
 import java.util.UUID
 
@@ -14,6 +21,9 @@ class GrindrSession(
     var device: String,
     var exp: Int,
     var geohash: String,
+    /** Private key for signed Grindr uploads, as base64 PKCS#8. Empty until needed. */
+    var deviceKey: String = "",
+    var deviceKeyId: String = "",
 ) {
     val signedIn: Boolean get() = sessionId.length >= 20 && authToken.length >= 8 && device.contains(";")
 
@@ -25,6 +35,8 @@ class GrindrSession(
         .put("device", device)
         .put("exp", exp)
         .put("geohash", geohash)
+        .put("deviceKey", deviceKey)
+        .put("deviceKeyId", deviceKeyId)
 
     companion object {
         fun fromJson(text: String): GrindrSession? = try {
@@ -37,6 +49,8 @@ class GrindrSession(
                 device = o.optString("device"),
                 exp = o.optInt("exp"),
                 geohash = o.optString("geohash"),
+                deviceKey = o.optString("deviceKey"),
+                deviceKeyId = o.optString("deviceKeyId"),
             )
         } catch (e: Exception) {
             null
@@ -130,13 +144,14 @@ class GrindrClient(session: GrindrSession?, private val persist: (GrindrSession?
         device: String,
         sessionId: String?,
         realDevice: Boolean = false,
+        extraHeaders: List<Pair<String, String>> = emptyList(),
     ): HttpResult {
         val url = HTTP.url(origin, path)
         val payload = bytes?.first ?: body?.toString()?.toByteArray(Charsets.UTF_8)
         val contentType = bytes?.second ?: if (payload == null) null else "application/json; charset=utf-8"
         return HTTP.send(
             method, url,
-            headers(device, sessionId, realDevice, contentType),
+            headers(device, sessionId, realDevice, contentType) + extraHeaders,
             payload, "Grindr",
             grindr = true,
         )
@@ -215,6 +230,8 @@ class GrindrClient(session: GrindrSession?, private val persist: (GrindrSession?
             device = device,
             exp = jwtExp(sessionId),
             geohash = if (session?.email.equals(email, ignoreCase = true)) (session?.geohash ?: "") else "",
+            deviceKey = if (session?.email.equals(email, ignoreCase = true)) (session?.deviceKey ?: "") else "",
+            deviceKeyId = if (session?.email.equals(email, ignoreCase = true)) (session?.deviceKeyId ?: "") else "",
         )
         session = fresh
         persist(fresh)
@@ -607,14 +624,127 @@ class GrindrClient(session: GrindrSession?, private val persist: (GrindrSession?
         return conversationId
     }
 
-    /** Upload a JPEG to Grindr's chat media and send it. */
-    suspend fun sendPhoto(conversationId: String?, userId: String, jpeg: ByteArray): String? {
-        val upload = requireOK(call("POST", "/v5/chat/media/upload?takenOnGrindr=false", bytes = jpeg to "image/jpeg"))
-        val mediaId = upload.json()?.let { JSONValue.number(it.opt("mediaId")) }?.toInt() ?: 0
+    /**
+     * Upload a JPEG to Grindr's chat media and send it.
+     *
+     * `takenOnGrindr` uses the signed upload. Grindr then marks the photo as
+     * "Taken on Grindr" and adds its timestamp stamp, the same as a photo from
+     * the official in-app camera.
+     */
+    suspend fun sendPhoto(conversationId: String?, userId: String, jpeg: ByteArray, takenOnGrindr: Boolean = false): String? {
+        var upload: HttpResult? = null
+        var lastError: Exception? = null
+        val attempts = if (takenOnGrindr) 2 else 1
+        for (attempt in 0 until attempts) {
+            try {
+                val result = if (takenOnGrindr) {
+                    signedChatUpload(jpeg)
+                } else {
+                    call("POST", "/v5/chat/media/upload?takenOnGrindr=false", bytes = jpeg to "image/jpeg")
+                }
+                if (result.status in 200..201) {
+                    upload = result
+                    break
+                }
+                val data = result.json()
+                val type = data?.str("type") ?: ""
+                lastError = ApiError(
+                    if (result.status == 0) 502 else result.status,
+                    if (takenOnGrindr && type.isNotEmpty()) "Grindr did not accept the Taken on Grindr photo ($type)." else errorMessage(result),
+                )
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        val ok = upload ?: throw lastError ?: ApiError(502, "Grindr did not accept the photo upload.")
+        val mediaId = ok.json()?.let { JSONValue.number(it.opt("mediaId")) }?.toInt() ?: 0
         if (mediaId <= 0) throw ApiError(502, "Grindr did not accept the photo upload.")
         // Keep it in your Grindr photo drawer too, as the official app does. Not required to send.
         try { call("PUT", "/v4/chat/media/drawer/$mediaId") } catch (e: Exception) { /* best effort */ }
         return deliver(conversationId, userId, "Image", JSONObject().put("mediaId", mediaId))
+    }
+
+    // MARK: Signed uploads (Taken on Grindr)
+
+    private class DeviceSigningKey(val privateKey: PrivateKey, val keyId: String)
+
+    private fun b64url(data: ByteArray): String =
+        android.util.Base64.encodeToString(data, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+
+    private fun b64urlDecode(text: String): ByteArray =
+        android.util.Base64.decode(text, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING)
+
+    private fun sha256(data: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(data)
+
+    private fun ecdsaSign(privateKey: PrivateKey, data: ByteArray): ByteArray {
+        val signer = Signature.getInstance("SHA256withECDSA")
+        signer.initSign(privateKey)
+        signer.update(data)
+        return signer.sign()
+    }
+
+    private fun androidId(): String = session?.device?.substringBefore(";") ?: ""
+
+    /** The device key for this session. Makes and registers one the first time it is needed. */
+    private suspend fun ensureDeviceKey(): DeviceSigningKey {
+        val current = session ?: throw ApiError(401, "Sign in to Grindr.")
+        if (current.deviceKey.isNotEmpty() && current.deviceKeyId.isNotEmpty()) {
+            try {
+                val key = KeyFactory.getInstance("EC")
+                    .generatePrivate(PKCS8EncodedKeySpec(android.util.Base64.decode(current.deviceKey, android.util.Base64.DEFAULT)))
+                return DeviceSigningKey(key, current.deviceKeyId)
+            } catch (e: Exception) {
+                /* make a new key below */
+            }
+        }
+        val pair = try {
+            val generator = KeyPairGenerator.getInstance("EC")
+            generator.initialize(ECGenParameterSpec("secp256r1"))
+            generator.generateKeyPair()
+        } catch (e: Exception) {
+            throw ApiError(502, "This phone could not make the key for a Taken on Grindr photo.")
+        }
+        val spki = pair.public.encoded
+        val publicKey = b64url(spki)
+        val keyId = b64url(sha256(spki))
+        val challengeResult = call("POST", "/v1/verification/device-keys/challenge")
+        val challenge = requireOK(challengeResult).json()?.str("challenge") ?: ""
+        if (challenge.isEmpty()) throw ApiError(502, "Grindr did not send a device key challenge.")
+        val message = "${current.profileId}|$keyId|$publicKey|${current.device.substringBefore(";")}|$challenge"
+        val body = JSONObject()
+            .put("publicKey", publicKey)
+            .put("keyId", keyId)
+            .put("registrationSignature", b64url(ecdsaSign(pair.private, message.toByteArray(Charsets.UTF_8))))
+        requireOK(call("POST", "/v1/verification/device-keys", body))
+        val latest = session ?: throw ApiError(401, "Sign in to Grindr.")
+        latest.deviceKey = android.util.Base64.encodeToString(pair.private.encoded, android.util.Base64.NO_WRAP)
+        latest.deviceKeyId = keyId
+        persist(latest)
+        return DeviceSigningKey(pair.private, keyId)
+    }
+
+    /** Upload to the signed endpoint. Grindr marks this media as Taken on Grindr. */
+    private suspend fun signedChatUpload(jpeg: ByteArray): HttpResult {
+        refreshIfNeeded()
+        val key = ensureDeviceKey()
+        val live = session ?: throw ApiError(401, "Sign in to Grindr.")
+        val nonceBytes = ByteArray(32)
+        SecureRandom().nextBytes(nonceBytes)
+        val nonce = b64url(nonceBytes)
+        val timestamp = System.currentTimeMillis().toString()
+        val message = "${b64url(sha256(jpeg))}|$timestamp|${live.profileId}|${androidId()}|$nonce"
+        val headers = listOf(
+            "X-Key-Id" to key.keyId,
+            "X-Sig" to b64url(ecdsaSign(key.privateKey, message.toByteArray(Charsets.UTF_8))),
+            "X-Timestamp" to timestamp,
+            "X-Nonce" to nonce,
+        )
+        return raw(
+            "POST", "/v6/chat/media/upload?takenOnGrindr=true",
+            bytes = jpeg to "image/jpeg",
+            device = live.device, sessionId = live.sessionId,
+            extraHeaders = headers,
+        )
     }
 
     /** Your Grindr photo drawer (GET /v4/chat/media/drawer), newest photos first. */

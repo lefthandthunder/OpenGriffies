@@ -1793,19 +1793,19 @@ class AppModel(context: Context) {
         Source.grindr -> grindr.send(target.conversationId, target.userId, text)
     }
 
-    suspend fun sendPhoto(context: Context, uri: android.net.Uri, target: ChatTarget): String? {
+    suspend fun sendPhoto(context: Context, uri: android.net.Uri, target: ChatTarget, takenOnGrindr: Boolean = false): String? {
         val jpeg = ImagePrep.jpeg(context, uri)
         return when (target.source) {
             Source.sniffies -> sniffiesFor(target.sniffiesGeneration, target.accountKey).sendPhoto(target.conversationId, target.userId, jpeg)
-            Source.grindr -> grindr.sendPhoto(target.conversationId, target.userId, jpeg)
+            Source.grindr -> grindr.sendPhoto(target.conversationId, target.userId, jpeg, takenOnGrindr)
         }
     }
 
-    suspend fun sendPhotoBytes(data: ByteArray, target: ChatTarget): String? {
+    suspend fun sendPhotoBytes(data: ByteArray, target: ChatTarget, takenOnGrindr: Boolean = false): String? {
         val jpeg = ImagePrep.jpeg(data)
         return when (target.source) {
             Source.sniffies -> sniffiesFor(target.sniffiesGeneration, target.accountKey).sendPhoto(target.conversationId, target.userId, jpeg)
-            Source.grindr -> grindr.sendPhoto(target.conversationId, target.userId, jpeg)
+            Source.grindr -> grindr.sendPhoto(target.conversationId, target.userId, jpeg, takenOnGrindr)
         }
     }
 

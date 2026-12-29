@@ -144,11 +144,12 @@ struct CommunityView: View {
             .sheet(isPresented: $showPhotoDrawer) {
                 PhotoDrawerView(
                     hint: "Posts to the community chat with your caption.",
+                    takenOnGrindrAvailable: false,
                     onSaved: { photo in
                         try await model.sendDrawerPhotoToCommunity(photo, caption: draft, generation: generation)
                         draft = ""
                     },
-                    onNew: { data in
+                    onNew: { data, _ in
                         try await model.sendCommunityPhoto(data, caption: draft, generation: generation)
                         draft = ""
                     }

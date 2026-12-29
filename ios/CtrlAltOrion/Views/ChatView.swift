@@ -207,8 +207,9 @@ struct ChatView: View {
         .sheet(isPresented: $showPhotoDrawer) {
             PhotoDrawerView(
                 hint: "Sends in this chat.",
+                takenOnGrindrAvailable: target.source == .grindr,
                 onSaved: { photo in try await sendSavedPhoto(photo) },
-                onNew: { data in try await sendPhotoData(data) }
+                onNew: { data, takenOnGrindr in try await sendPhotoData(data, takenOnGrindr: takenOnGrindr) }
             )
         }
         .fullScreenCover(item: $viewerPhoto) { PhotoViewer(photo: $0) }
@@ -271,10 +272,10 @@ struct ChatView: View {
         loaded = true
     }
 
-    private func sendPhotoData(_ data: Data) async throws {
+    private func sendPhotoData(_ data: Data, takenOnGrindr: Bool) async throws {
         sending = true
         defer { sending = false }
-        let convoId = try await model.sendPhoto(data, to: target)
+        let convoId = try await model.sendPhoto(data, to: target, takenOnGrindr: takenOnGrindr)
         if target.conversationId == nil, let convoId {
             target.conversationId = convoId
         }

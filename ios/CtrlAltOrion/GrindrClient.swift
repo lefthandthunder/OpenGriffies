@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import UIKit
 
@@ -9,6 +10,9 @@ struct GrindrSession: Codable {
     var device: String
     var exp: Int
     var geohash: String
+    /// Private key for signed Grindr uploads, as base64 raw P-256 key bytes.
+    var deviceKey: String?
+    var deviceKeyId: String?
 
     var signedIn: Bool { sessionId.count >= 20 && authToken.count >= 8 && device.contains(";") }
 }
@@ -95,7 +99,7 @@ actor GrindrClient {
     }
 
     /// A body is JSON, or raw bytes such as a JPEG when `bytes` is given.
-    private func raw(_ method: String, _ path: String, body: Any?, bytes: (Data, String)? = nil, device: String, sessionId: String?, realDevice: Bool = false) async throws -> HTTPResult {
+    private func raw(_ method: String, _ path: String, body: Any?, bytes: (Data, String)? = nil, device: String, sessionId: String?, realDevice: Bool = false, extraHeaders: [(String, String)] = []) async throws -> HTTPResult {
         let url = try HTTP.url(Self.origin, path)
         var payload = body.flatMap { JSON.encode($0) }
         var contentType: String? = payload == nil ? nil : "application/json; charset=utf-8"
@@ -105,7 +109,7 @@ actor GrindrClient {
         }
         return try await HTTP.send(
             method, url,
-            headers: headers(device: device, sessionId: sessionId, realDevice: realDevice, contentType: contentType),
+            headers: headers(device: device, sessionId: sessionId, realDevice: realDevice, contentType: contentType) + extraHeaders,
             body: payload, service: "Grindr"
         )
     }
@@ -179,7 +183,9 @@ actor GrindrClient {
             authToken: authToken,
             device: device,
             exp: Self.jwtExp(sessionId),
-            geohash: session?.email.lowercased() == email.lowercased() ? (session?.geohash ?? "") : ""
+            geohash: session?.email.lowercased() == email.lowercased() ? (session?.geohash ?? "") : "",
+            deviceKey: session?.email.lowercased() == email.lowercased() ? session?.deviceKey : nil,
+            deviceKeyId: session?.email.lowercased() == email.lowercased() ? session?.deviceKeyId : nil
         )
         session = fresh
         persist(fresh)
@@ -575,16 +581,30 @@ actor GrindrClient {
 
     /// Upload a JPEG to Grindr's chat media and send it. Like server.py's
     /// _upload_grindr_chat_photo + _send_grindr_image.
-    func sendPhoto(conversationId: String?, userId: String, jpeg: Data) async throws -> String? {
+    ///
+    /// `takenOnGrindr` uses the signed upload. Grindr then marks the photo as
+    /// "Taken on Grindr" and adds its timestamp stamp, the same as a photo from
+    /// the official in-app camera.
+    func sendPhoto(conversationId: String?, userId: String, jpeg: Data, takenOnGrindr: Bool = false) async throws -> String? {
         var mediaId = 0
         var lastError: Error?
         for _ in 0..<2 {
             do {
-                let upload = try await call(
-                    "POST", "/v5/chat/media/upload?takenOnGrindr=false", bytes: (jpeg, "image/jpeg")
-                )
+                let upload: HTTPResult
+                if takenOnGrindr {
+                    upload = try await signedChatUpload(jpeg)
+                } else {
+                    upload = try await call(
+                        "POST", "/v5/chat/media/upload?takenOnGrindr=false", bytes: (jpeg, "image/jpeg")
+                    )
+                }
                 guard [200, 201].contains(upload.status) else {
-                    lastError = ApiError(status: upload.status == 0 ? 502 : upload.status, message: Self.errorMessage(upload))
+                    let data = JSON.object(upload.data)
+                    let type = data?.str("type") ?? ""
+                    let message = takenOnGrindr && !type.isEmpty
+                        ? "Grindr did not accept the Taken on Grindr photo (\(type))."
+                        : Self.errorMessage(upload)
+                    lastError = ApiError(status: upload.status == 0 ? 502 : upload.status, message: message)
                     continue
                 }
                 if let id = JSON.object(upload.data).flatMap({ JSONValue.number($0["mediaId"]) }).map(Int.init), id > 0 {
@@ -602,6 +622,87 @@ actor GrindrClient {
         // Keep it in your Grindr photo drawer too, as the official app does. Not required to send.
         _ = try? await call("PUT", "/v4/chat/media/drawer/\(mediaId)")
         return try await deliver(conversationId: conversationId, userId: userId, type: "Image", body: ["mediaId": mediaId])
+    }
+
+    // MARK: Signed uploads (Taken on Grindr)
+
+    private static func b64url(_ data: Data) -> String {
+        data.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    private static func b64urlData(_ text: String) -> Data? {
+        var value = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        value += String(repeating: "=", count: (4 - value.count % 4) % 4)
+        return Data(base64Encoded: value)
+    }
+
+    private static func sha256(_ data: Data) -> Data {
+        Data(SHA256.hash(data: data))
+    }
+
+    /// The device key for this session. Makes and registers one the first time it is needed.
+    private func ensureDeviceKey() async throws -> (key: P256.Signing.PrivateKey, keyId: String) {
+        guard let current = session else { throw ApiError.signIn(.grindr) }
+        if let stored = current.deviceKey,
+           let raw = Data(base64Encoded: stored),
+           let keyId = current.deviceKeyId, !keyId.isEmpty,
+           let key = try? P256.Signing.PrivateKey(rawRepresentation: raw) {
+            return (key, keyId)
+        }
+        let key = P256.Signing.PrivateKey()
+        let spki = key.publicKey.derRepresentation
+        let publicKey = Self.b64url(spki)
+        let keyId = Self.b64url(Self.sha256(spki))
+        let challengeResult = try await call("POST", "/v1/verification/device-keys/challenge")
+        let challengeOK = try requireOK(challengeResult)
+        let challenge = JSON.object(challengeOK.data)?.str("challenge") ?? ""
+        guard !challenge.isEmpty else {
+            throw ApiError(status: 502, message: "Grindr did not send a device key challenge.")
+        }
+        let androidId = current.device.split(separator: ";", maxSplits: 1).first.map(String.init) ?? ""
+        let message = "\(current.profileId)|\(keyId)|\(publicKey)|\(androidId)|\(challenge)"
+        let signature = try key.signature(for: Data(message.utf8)).derRepresentation
+        let registerBody: [String: Any] = [
+            "publicKey": publicKey,
+            "keyId": keyId,
+            "registrationSignature": Self.b64url(signature)
+        ]
+        _ = try requireOK(try await call("POST", "/v1/verification/device-keys", body: registerBody))
+        guard var latest = session else { throw ApiError.signIn(.grindr) }
+        latest.deviceKey = key.rawRepresentation.base64EncodedString()
+        latest.deviceKeyId = keyId
+        session = latest
+        persist(latest)
+        return (key, keyId)
+    }
+
+    /// Upload to the signed endpoint. Grindr marks this media as Taken on Grindr.
+    private func signedChatUpload(_ jpeg: Data) async throws -> HTTPResult {
+        try await refreshIfNeeded()
+        let signing = try await ensureDeviceKey()
+        guard let live = session else { throw ApiError.signIn(.grindr) }
+        var bytes = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        let nonce = Self.b64url(Data(bytes))
+        let timestamp = String(Int(Date().timeIntervalSince1970 * 1000))
+        let androidId = live.device.split(separator: ";", maxSplits: 1).first.map(String.init) ?? ""
+        let message = "\(Self.b64url(Self.sha256(jpeg)))|\(timestamp)|\(live.profileId)|\(androidId)|\(nonce)"
+        let signature = try signing.key.signature(for: Data(message.utf8)).derRepresentation
+        let extraHeaders: [(String, String)] = [
+            ("X-Key-Id", signing.keyId),
+            ("X-Sig", Self.b64url(signature)),
+            ("X-Timestamp", timestamp),
+            ("X-Nonce", nonce)
+        ]
+        return try await raw(
+            "POST", "/v6/chat/media/upload?takenOnGrindr=true",
+            bytes: (jpeg, "image/jpeg"),
+            device: live.device, sessionId: live.sessionId,
+            extraHeaders: extraHeaders
+        )
     }
 
     /// Your Grindr photo drawer (GET /v4/chat/media/drawer), newest photos

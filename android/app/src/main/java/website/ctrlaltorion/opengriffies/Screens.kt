@@ -1460,6 +1460,7 @@ fun ChatScreen(
             PhotoDrawerDialog(
                 model = model,
                 hint = "Sends in this chat.",
+                takenOnGrindrAvailable = target.source == Source.grindr,
                 onSaved = { photo ->
                     sending = true
                     try {
@@ -1474,10 +1475,10 @@ fun ChatScreen(
                         sending = false
                     }
                 },
-                onNew = { uri ->
+                onNew = { uri, takenOnGrindr ->
                     sending = true
                     try {
-                        val convoId = model.sendPhoto(context, uri, target)
+                        val convoId = model.sendPhoto(context, uri, target, takenOnGrindr)
                         if (target.conversationId == null && convoId != null) {
                             target = target.copy(conversationId = convoId)
                         } else {

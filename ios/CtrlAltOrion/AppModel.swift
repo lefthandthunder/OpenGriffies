@@ -1734,14 +1734,14 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func sendPhoto(_ data: Data, to target: ChatTarget) async throws -> String? {
+    func sendPhoto(_ data: Data, to target: ChatTarget, takenOnGrindr: Bool = false) async throws -> String? {
         // Decode and resize off the main thread so a big photo does not freeze the UI.
         let jpeg = try await Task.detached(priority: .userInitiated) {
             try ImagePrep.jpeg(data)
         }.value
         switch target.source {
         case .sniffies: return try await sniffiesForTarget(target).sendPhoto(conversationId: target.conversationId, userId: target.userId, jpeg: jpeg)
-        case .grindr: return try await grindr.sendPhoto(conversationId: target.conversationId, userId: target.userId, jpeg: jpeg)
+        case .grindr: return try await grindr.sendPhoto(conversationId: target.conversationId, userId: target.userId, jpeg: jpeg, takenOnGrindr: takenOnGrindr)
         }
     }
 

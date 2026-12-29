@@ -106,12 +106,14 @@ struct PhotoDrawerView: View {
     @Environment(\.dismiss) private var dismiss
 
     let hint: String
+    let takenOnGrindrAvailable: Bool
     let onSaved: (DrawerPhoto) async throws -> Void
-    let onNew: (Data) async throws -> Void
+    let onNew: (Data, Bool) async throws -> Void
 
     @State private var photos: [DrawerPhoto] = []
     @State private var loading = true
     @State private var busy = false
+    @State private var takenOnGrindr = false
     @State private var error: String?
     @State private var showPicker = false
 
@@ -161,6 +163,17 @@ struct PhotoDrawerView: View {
                                 .disabled(busy)
                             }
                         }
+                    }
+                    if takenOnGrindrAvailable {
+                        Toggle(isOn: $takenOnGrindr) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Taken on Grindr").font(.subheadline.bold())
+                                Text("Adds the timestamp stamp. The photo looks just taken.")
+                                    .font(.caption)
+                                    .foregroundStyle(Color.cbMuted)
+                            }
+                        }
+                        .disabled(busy)
                     }
                     Button {
                         error = nil
@@ -222,7 +235,9 @@ struct PhotoDrawerView: View {
         error = nil
         defer { busy = false }
         do {
-            try await onNew(data)
+            let stamp = takenOnGrindr
+            try await onNew(data, stamp)
+            takenOnGrindr = false
             dismiss()
         } catch {
             self.error = error.localizedDescription

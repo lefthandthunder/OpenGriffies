@@ -210,7 +210,7 @@ fun CommunityScreen(
                 model.sendDrawerPhotoToCommunity(photo, draft, generation)
                 draft = ""
             },
-            onNew = { uri ->
+            onNew = { uri, _ ->
                 model.sendCommunityPhoto(context, uri, draft, generation)
                 draft = ""
             },

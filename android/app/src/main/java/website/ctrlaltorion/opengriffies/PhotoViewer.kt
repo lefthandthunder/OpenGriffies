@@ -29,6 +29,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -98,8 +99,9 @@ fun PhotoViewerDialog(urls: List<String>, onClose: () -> Unit) {
 fun PhotoDrawerDialog(
     model: AppModel,
     hint: String,
+    takenOnGrindrAvailable: Boolean = false,
     onSaved: suspend (DrawerPhoto) -> Unit,
-    onNew: suspend (Uri) -> Unit,
+    onNew: suspend (Uri, Boolean) -> Unit,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -107,13 +109,16 @@ fun PhotoDrawerDialog(
     var photos by remember { mutableStateOf<List<DrawerPhoto>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
+    var takenOnGrindr by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
+            val stamp = takenOnGrindr
             scope.launch {
                 busy = true
                 try {
-                    onNew(uri)
+                    onNew(uri, stamp)
+                    takenOnGrindr = false
                     onClose()
                 } catch (e: Exception) {
                     error = e.message ?: "Could not send that photo."
@@ -182,6 +187,18 @@ fun PhotoDrawerDialog(
                             Box(Modifier.align(Alignment.TopStart).padding(4.dp)) { SourceTag(photo.source) }
                         }
                     }
+                }
+            }
+            if (takenOnGrindrAvailable) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Taken on Grindr", color = CB.text, fontWeight = FontWeight.Bold)
+                        Text("Adds the timestamp stamp. The photo looks just taken.", color = CB.muted, fontSize = 12.sp)
+                    }
+                    Switch(checked = takenOnGrindr, onCheckedChange = { takenOnGrindr = it }, enabled = !busy)
                 }
             }
             Button(
