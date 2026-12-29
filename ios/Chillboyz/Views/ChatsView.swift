@@ -117,7 +117,6 @@ struct ChatsView: View {
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
                 .background(Color.cbBackground)
-                .focusSection()
                 .overlay {
                     if model.conversations.isEmpty {
                         if model.loadingChats {
