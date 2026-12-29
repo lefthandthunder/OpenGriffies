@@ -43,7 +43,6 @@ struct GridView: View {
                                 CardCell(card: card) { router.openProfile(card) }
                             }
                         }
-                        .focusSection()
                     }
                     .id(ScrollAnchor.top)
                 }
