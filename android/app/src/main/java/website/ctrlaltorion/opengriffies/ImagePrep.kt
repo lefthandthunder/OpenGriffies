@@ -86,33 +86,64 @@ object ImagePrep {
     fun jpeg(context: Context, uri: Uri, maxSide: Int = 2048, quality: Int = 85): ByteArray =
         jpeg(readUri(context, uri), maxSide, quality)
 
-    /** Raw bytes for a picked photo, so the crop screen can read it once. */
+    /** Raw bytes for a picked photo, so the photo editor can read it once. */
     fun read(context: Context, uri: Uri): ByteArray = readUri(context, uri)
 
-    /** The photo turned upright, ready to show on the crop screen. */
-    fun upright(data: ByteArray): Bitmap = decodeBytes(data)
+    enum class EditStep { Flip, Rotate }
+
+    /** The crop window as fractions of the photo frame (0..1). */
+    data class CropBox(val x: Float, val y: Float, val w: Float, val h: Float) {
+        val untouched: Boolean get() = x < 0.005f && y < 0.005f && w > 0.995f && h > 0.995f
+    }
+
+    /** The photo upright and scaled down for the editor, at most [maxEdge] on its long edge. */
+    fun preview(data: ByteArray, maxEdge: Int = 1024): Bitmap {
+        val source = decodeBytes(data)
+        val longest = maxOf(source.width, source.height)
+        if (longest <= maxEdge) return source
+        val scale = maxEdge.toFloat() / longest
+        return Bitmap.createScaledBitmap(
+            source,
+            maxOf(1, Math.round(source.width * scale)),
+            maxOf(1, Math.round(source.height * scale)),
+            true,
+        )
+    }
+
+    /** Flip or rotate the bitmap as asked, in order. */
+    fun applySteps(source: Bitmap, steps: List<EditStep>): Bitmap {
+        var bitmap = source
+        for (step in steps) {
+            val matrix = Matrix()
+            if (step == EditStep.Flip) matrix.postScale(-1f, 1f) else matrix.postRotate(90f)
+            val turned = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+            if (turned !== bitmap) bitmap = turned
+        }
+        return bitmap
+    }
 
     /**
-     * Square crop of the photo as it sits in the crop frame.
-     * [zoom] 1 fills the square with the photo. [offsetX] and [offsetY] are
-     * the photo's shift from the centre, in view pixels.
+     * The edited photo: steps first, then the [crop] box, at most [maxEdge]
+     * on its long edge.
      */
-    fun cropSquare(data: ByteArray, zoom: Float, offsetX: Float, offsetY: Float, viewSide: Float, side: Int = 1024): ByteArray {
-        val source = decodeBytes(data)
-        val w = source.width.toFloat()
-        val h = source.height.toFloat()
-        val k = (viewSide / minOf(w, h)) * maxOf(zoom, 1f)
-        val cropSide = viewSide / k
-        val x0 = (w / 2f - (viewSide / 2f + offsetX) / k).coerceIn(0f, maxOf(0f, w - cropSide))
-        val y0 = (h / 2f - (viewSide / 2f + offsetY) / k).coerceIn(0f, maxOf(0f, h - cropSide))
-        val cw = minOf(cropSide, w).toInt().coerceAtLeast(1)
-        val ch = minOf(cropSide, h).toInt().coerceAtLeast(1)
-        val cx = x0.toInt().coerceIn(0, maxOf(0, source.width - cw))
-        val cy = y0.toInt().coerceIn(0, maxOf(0, source.height - ch))
-        val cropped = Bitmap.createBitmap(source, cx, cy, cw, ch)
-        val scaled = Bitmap.createScaledBitmap(cropped, side, side, true)
+    fun edit(data: ByteArray, steps: List<EditStep>, crop: CropBox, maxEdge: Int = 1024, quality: Int = 92): ByteArray {
+        val edited = applySteps(decodeBytes(data), steps)
+        val x = (crop.x.coerceIn(0f, 1f) * edited.width).toInt()
+        val y = (crop.y.coerceIn(0f, 1f) * edited.height).toInt()
+        val w = (crop.w.coerceIn(0f, 1f) * edited.width).toInt().coerceAtLeast(1)
+        val h = (crop.h.coerceIn(0f, 1f) * edited.height).toInt().coerceAtLeast(1)
+        val cw = minOf(w, edited.width - x)
+        val ch = minOf(h, edited.height - y)
+        val cropped = Bitmap.createBitmap(edited, x.coerceIn(0, edited.width - cw), y.coerceIn(0, edited.height - ch), cw, ch)
+        val longest = maxOf(cropped.width, cropped.height)
+        val scaled = if (longest > maxEdge) {
+            val s = maxEdge.toFloat() / longest
+            Bitmap.createScaledBitmap(cropped, maxOf(1, Math.round(cropped.width * s)), maxOf(1, Math.round(cropped.height * s)), true)
+        } else {
+            cropped
+        }
         val out = ByteArrayOutputStream()
-        if (!scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)) {
+        if (!scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)) {
             throw ApiError(400, "That photo couldn't be prepared.")
         }
         return out.toByteArray()

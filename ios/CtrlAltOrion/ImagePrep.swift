@@ -1,5 +1,23 @@
 import UIKit
 
+/// A turn or a flip the editor asked for.
+enum EditStep {
+    case flip
+    case rotate
+}
+
+/// The crop window as fractions of the photo frame (0...1).
+struct CropBox: Equatable {
+    var x: CGFloat = 0
+    var y: CGFloat = 0
+    var w: CGFloat = 1
+    var h: CGFloat = 1
+
+    var untouched: Bool { x < 0.005 && y < 0.005 && w > 0.995 && h > 0.995 }
+
+    static let full = CropBox()
+}
+
 /// Photos from the library can be HEIC and huge. Both networks take JPEG.
 enum ImagePrep {
     private static func image(_ data: Data) throws -> UIImage {
@@ -38,33 +56,80 @@ enum ImagePrep {
         }
     }
 
-    /// Square crop of the photo as it sits in the crop frame.
-    /// `zoom` 1 fills the square with the photo. `offset` is the photo's shift
-    /// from the centre, in view points. `viewSide` is the square's side in points.
-    static func cropSquare(_ data: Data, zoom: CGFloat, offset: CGSize, viewSide: CGFloat, side: CGFloat = 1024) throws -> Data {
+    /// The photo upright and scaled down for the editor, at most `maxEdge` on its long edge.
+    static func preview(_ data: Data, maxEdge: CGFloat = 1024) throws -> UIImage {
         let source = try image(data)
-        guard let up = upright(source), let cg = up.cgImage, cg.width > 0, cg.height > 0 else {
+        guard let up = upright(source) else {
+            throw ApiError(status: 400, message: "That photo couldn't be read.")
+        }
+        let longest = max(up.size.width, up.size.height)
+        guard longest > maxEdge else { return up }
+        let scale = maxEdge / longest
+        let size = CGSize(
+            width: max(1, (up.size.width * scale).rounded()),
+            height: max(1, (up.size.height * scale).rounded())
+        )
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            up.draw(in: CGRect(origin: .zero, size: size))
+        }
+    }
+
+    /// Flip or rotate the photo as asked, in order.
+    static func apply(_ steps: [EditStep], to source: UIImage) -> UIImage {
+        var current = source
+        for step in steps {
+            let w = current.size.width
+            let h = current.size.height
+            let size = step == .rotate ? CGSize(width: h, height: w) : CGSize(width: w, height: h)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.opaque = true
+            let draw = current
+            current = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+                let cg = ctx.cgContext
+                cg.translateBy(x: size.width / 2, y: size.height / 2)
+                if step == .rotate { cg.rotate(by: .pi / 2) } else { cg.scaleBy(x: -1, y: 1) }
+                draw.draw(in: CGRect(x: -w / 2, y: -h / 2, width: w, height: h))
+            }
+        }
+        return current
+    }
+
+    /// The edited photo: steps first, then the crop box, at most `maxEdge` on its long edge.
+    static func render(_ data: Data, steps: [EditStep], crop: CropBox, maxEdge: CGFloat = 1024, quality: CGFloat = 0.92) throws -> Data {
+        let source = try image(data)
+        guard let up = upright(source) else {
+            throw ApiError(status: 400, message: "That photo couldn't be read.")
+        }
+        let edited = apply(steps, to: up)
+        guard let cg = edited.cgImage, cg.width > 0, cg.height > 0 else {
             throw ApiError(status: 400, message: "That photo couldn't be read.")
         }
         let w = CGFloat(cg.width)
         let h = CGFloat(cg.height)
-        let k = (viewSide / min(w, h)) * max(zoom, 1)
-        let cropSide = min(viewSide / k, min(w, h))
-        let maxX = max(0, w - cropSide)
-        let maxY = max(0, h - cropSide)
-        let x0 = min(max(0, w / 2 - (viewSide / 2 + offset.width) / k), maxX)
-        let y0 = min(max(0, h / 2 - (viewSide / 2 + offset.height) / k), maxY)
-        guard let cropped = cg.cropping(to: CGRect(x: x0, y: y0, width: cropSide, height: cropSide)) else {
+        let x = floor(min(max(crop.x, 0), 1) * w)
+        let y = floor(min(max(crop.y, 0), 1) * h)
+        let cw = max(1, floor(min(max(crop.w, 0), 1) * w))
+        let ch = max(1, floor(min(max(crop.h, 0), 1) * h))
+        let rect = CGRect(x: x, y: y, width: min(cw, w - x), height: min(ch, h - y))
+        guard let cropped = cg.cropping(to: rect) else {
             throw ApiError(status: 400, message: "That photo couldn't be prepared.")
         }
+        let scale = min(1, maxEdge / max(rect.width, rect.height))
+        let target = CGSize(
+            width: max(1, (rect.width * scale).rounded()),
+            height: max(1, (rect.height * scale).rounded())
+        )
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
-        let target = CGSize(width: side, height: side)
         let out = UIGraphicsImageRenderer(size: target, format: format).image { _ in
             UIImage(cgImage: cropped).draw(in: CGRect(origin: .zero, size: target))
         }
-        guard let jpeg = out.jpegData(compressionQuality: 0.85) else {
+        guard let jpeg = out.jpegData(compressionQuality: quality) else {
             throw ApiError(status: 400, message: "That photo couldn't be prepared.")
         }
         return jpeg

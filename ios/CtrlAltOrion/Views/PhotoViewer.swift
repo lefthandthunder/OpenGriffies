@@ -249,69 +249,78 @@ struct CropInput: Identifiable {
     let data: Data
 }
 
-/// Crop a new photo before sending it. The Taken on Grindr switch sits here too.
+/// Editor for a new photo: crop, flip, rotate and the Taken on Grindr switch.
 struct PhotoCropView: View {
     let data: Data
     let takenOnGrindrAvailable: Bool
     let onSend: (Data, Bool) async throws -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var image: UIImage?
-    @State private var zoom: CGFloat = 1
-    @State private var baseZoom: CGFloat = 1
-    @State private var offset: CGSize = .zero
-    @State private var baseOffset: CGSize = .zero
+    @State private var source: UIImage?
+    @State private var shown: UIImage?
+    @State private var steps: [EditStep] = []
+    @State private var crop = CropBox.full
     @State private var stamp = false
     @State private var sending = false
     @State private var error: String?
-    @State private var side: CGFloat = 0
+    @State private var dragStart: CropBox?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Crop photo")
+                Text("Add photo")
                     .font(.headline)
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .disabled(sending)
             }
-            Text("Pinch to zoom. Drag to move the photo.")
-                .font(.caption)
-                .foregroundStyle(Color.cbMuted)
             if let error {
                 Text(error)
                     .font(.footnote)
                     .foregroundStyle(Color.cbDanger)
             }
             GeometryReader { geo in
-                let s = min(geo.size.width, geo.size.height)
+                let size = fitted(in: geo.size)
                 ZStack {
-                    Color.black
-                    if let image {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: s, height: s)
-                            .scaleEffect(zoom)
-                            .offset(offset)
+                    if let shown {
+                        ZStack(alignment: .topLeading) {
+                            Image(uiImage: shown)
+                                .resizable()
+                                .frame(width: size.width, height: size.height)
+                            cropOverlay(width: size.width, height: size.height)
+                        }
+                        .frame(width: size.width, height: size.height)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
                     } else if error == nil {
                         ProgressView()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-                .frame(width: s, height: s)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .contentShape(Rectangle())
-                .gesture(magnify(side: s))
-                .simultaneousGesture(drag(side: s))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .onAppear { side = s }
-                .onChange(of: s) { _, value in side = value }
+                .frame(width: geo.size.width, height: geo.size.height)
+            }
+            HStack(spacing: 12) {
+                Button {
+                    addStep(.flip)
+                } label: {
+                    Label("Flip", systemImage: "arrow.left.and.right")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(sending || source == nil)
+                Button {
+                    addStep(.rotate)
+                } label: {
+                    Label("Rotate", systemImage: "arrow.clockwise")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(sending || source == nil)
             }
             if takenOnGrindrAvailable {
                 Toggle(isOn: $stamp) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Taken on Grindr").font(.subheadline.bold())
-                        Text("Adds the timestamp stamp. The photo looks just taken.")
+                        Text("Taken on Grindr watermark").font(.subheadline.bold())
+                        Text("Include the timestamp to certify the authenticity and recency of your photo")
                             .font(.caption)
                             .foregroundStyle(Color.cbMuted)
                     }
@@ -327,82 +336,182 @@ struct PhotoCropView: View {
                     .padding(.vertical, 10)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(sending || image == nil || side <= 0)
+            .disabled(sending || source == nil)
         }
         .padding()
         .background(Color.cbBackground.ignoresSafeArea())
         .task {
-            guard image == nil else { return }
+            guard source == nil else { return }
             let raw = data
             let loaded = await Task.detached(priority: .userInitiated) {
-                UIImage(data: raw).flatMap { ImagePrep.upright($0) }
+                try? ImagePrep.preview(raw)
             }.value
             if let loaded {
-                image = loaded
+                source = loaded
+                shown = loaded
             } else {
                 error = "That photo couldn't be read."
             }
         }
     }
 
-    private var imgWidth: CGFloat { image?.size.width ?? 0 }
-    private var imgHeight: CGFloat { image?.size.height ?? 0 }
-
-    private func clamped(_ off: CGSize, zoom z: CGFloat, side s: CGFloat) -> CGSize {
-        guard imgWidth > 0, imgHeight > 0, s > 0 else { return off }
-        let k = (s / min(imgWidth, imgHeight)) * z
-        let maxX = max(0, (imgWidth * k - s) / 2)
-        let maxY = max(0, (imgHeight * k - s) / 2)
-        return CGSize(
-            width: min(max(off.width, -maxX), maxX),
-            height: min(max(off.height, -maxY), maxY)
-        )
+    /// The photo size that fits the free area, keeping its shape.
+    private func fitted(in area: CGSize) -> CGSize {
+        guard let shown, shown.size.width > 0, shown.size.height > 0, area.width > 0, area.height > 0 else {
+            return .zero
+        }
+        let ratio = shown.size.width / shown.size.height
+        let w = min(area.width, area.height * ratio)
+        return CGSize(width: w, height: w / ratio)
     }
 
-    private func magnify(side s: CGFloat) -> some Gesture {
-        MagnifyGesture()
-            .onChanged { value in
-                let next = min(max(baseZoom * value.magnification, 1), 4)
-                zoom = next
-                offset = clamped(offset, zoom: next, side: s)
+    @ViewBuilder
+    private func cropOverlay(width: CGFloat, height: CGFloat) -> some View {
+        let x = crop.x * width
+        let y = crop.y * height
+        let w = crop.w * width
+        let h = crop.h * height
+        let shade = Color.black.opacity(0.5)
+        // Dark panes outside the crop window.
+        shade.frame(width: width, height: y).offset(x: 0, y: 0)
+        shade.frame(width: width, height: height - y - h).offset(x: 0, y: y + h)
+        shade.frame(width: x, height: h).offset(x: 0, y: y)
+        shade.frame(width: width - x - w, height: h).offset(x: x + w, y: y)
+        // Drag the window itself to move it.
+        RoundedRectangle(cornerRadius: 12)
+            .strokeBorder(Color.white.opacity(0.6), lineWidth: 3)
+            .frame(width: w, height: h)
+            .overlay(alignment: .bottomLeading) {
+                if stamp {
+                    Text("just now")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.black.opacity(0.65), in: Capsule())
+                        .padding(8)
+                }
             }
-            .onEnded { _ in
-                baseZoom = zoom
-                baseOffset = offset
-            }
+            .contentShape(Rectangle())
+            .gesture(dragGesture(mode: "move", width: width, height: height))
+            .offset(x: x, y: y)
+        // Four corner handles to resize it.
+        handle("nw", x: x, y: y, width: width, height: height)
+        handle("ne", x: x + w, y: y, width: width, height: height)
+        handle("sw", x: x, y: y + h, width: width, height: height)
+        handle("se", x: x + w, y: y + h, width: width, height: height)
     }
 
-    private func drag(side s: CGFloat) -> some Gesture {
-        DragGesture()
+    private func handle(_ mode: String, x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) -> some View {
+        let west = mode == "nw" || mode == "sw"
+        let north = mode == "nw" || mode == "ne"
+        return ZStack {
+            Color.clear
+            CornerBracket(west: west, north: north)
+        }
+        .frame(width: 36, height: 36)
+        .contentShape(Rectangle())
+        .gesture(dragGesture(mode: mode, width: width, height: height))
+        .offset(x: x - 18, y: y - 18)
+    }
+
+    private func dragGesture(mode: String, width: CGFloat, height: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0)
             .onChanged { value in
-                let move = CGSize(
-                    width: baseOffset.width + value.translation.width,
-                    height: baseOffset.height + value.translation.height
+                let start = dragStart ?? crop
+                if dragStart == nil { dragStart = start }
+                guard width > 0, height > 0 else { return }
+                crop = moved(
+                    mode,
+                    from: start,
+                    dx: value.translation.width / width * 100,
+                    dy: value.translation.height / height * 100
                 )
-                offset = clamped(move, zoom: zoom, side: s)
             }
             .onEnded { _ in
-                baseOffset = offset
+                dragStart = nil
             }
+    }
+
+    private func addStep(_ step: EditStep) {
+        guard let source else { return }
+        steps.append(step)
+        // A turned photo is a different frame; the crop opens up again.
+        crop = .full
+        dragStart = nil
+        shown = ImagePrep.apply([step], to: shown ?? source)
+    }
+
+    private func clampPct(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
+        min(max(value, low), high)
+    }
+
+    /// The crop window after a move (mode "move") or a corner drag ("nw", "ne", "sw", "se").
+    private func moved(_ mode: String, from: CropBox, dx: CGFloat, dy: CGFloat) -> CropBox {
+        let minPct: CGFloat = 15
+        let x = from.x * 100
+        let y = from.y * 100
+        let w = from.w * 100
+        let h = from.h * 100
+        if mode == "move" {
+            return CropBox(
+                x: clampPct(x + dx, 0, 100 - w) / 100,
+                y: clampPct(y + dy, 0, 100 - h) / 100,
+                w: from.w,
+                h: from.h
+            )
+        }
+        let west = mode == "nw" || mode == "sw"
+        let north = mode == "nw" || mode == "ne"
+        let right = x + w
+        let bottom = y + h
+        let nx = west ? clampPct(x + dx, 0, right - minPct) : x
+        let ny = north ? clampPct(y + dy, 0, bottom - minPct) : y
+        let nw = west ? right - nx : clampPct(w + dx, minPct, 100 - nx)
+        let nh = north ? bottom - ny : clampPct(h + dy, minPct, 100 - ny)
+        return CropBox(x: nx / 100, y: ny / 100, w: nw / 100, h: nh / 100)
     }
 
     private func send() async {
-        guard !sending, image != nil, side > 0 else { return }
+        guard !sending, source != nil else { return }
         sending = true
         error = nil
         defer { sending = false }
         do {
             let raw = data
-            let z = zoom
-            let off = offset
-            let s = side
-            let cropped = try await Task.detached(priority: .userInitiated) {
-                try ImagePrep.cropSquare(raw, zoom: z, offset: off, viewSide: s)
-            }.value
-            try await onSend(cropped, stamp)
+            let s = steps
+            let c = crop
+            let out: Data
+            if s.isEmpty && c.untouched {
+                out = raw
+            } else {
+                out = try await Task.detached(priority: .userInitiated) {
+                    try ImagePrep.render(raw, steps: s, crop: c)
+                }.value
+            }
+            try await onSend(out, stamp)
             dismiss()
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+/// The corner mark that shows where the crop edge is.
+struct CornerBracket: View {
+    let west: Bool
+    let north: Bool
+
+    var body: some View {
+        Path { path in
+            let c = CGPoint(x: 18, y: 18)
+            let arm: CGFloat = 8
+            path.move(to: c)
+            path.addLine(to: CGPoint(x: c.x + (west ? arm : -arm), y: c.y))
+            path.move(to: c)
+            path.addLine(to: CGPoint(x: c.x, y: c.y + (north ? arm : -arm)))
+        }
+        .stroke(Color.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+        .frame(width: 36, height: 36)
     }
 }
