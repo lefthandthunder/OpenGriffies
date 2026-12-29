@@ -12,6 +12,14 @@ OpenGriffies is not affiliated with Sniffies or Grindr.
 
 [Download for iPhone](releases/app.ipa) · [Download for Android](releases/app.apk) · [Build from source](#build-from-source) · [Donate](#donate)
 
+## Previews
+
+<p align="center">
+  <img src="images/preview-grid.png" alt="Nearby grid" width="250">
+  <img src="images/preview-chats.png" alt="Chats" width="250">
+  <img src="images/preview-profile.png" alt="Profile" width="250">
+</p>
+
 ## Features
 
 The project lists these features as available without a membership:
