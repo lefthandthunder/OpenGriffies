@@ -22,7 +22,7 @@ OpenGriffies is not affiliated with Sniffies or Grindr.
 
 ## Features
 
-The project lists these features as available without a membership:
+We make these features available without a membership:
 
 ### Grindr
 
@@ -58,22 +58,22 @@ The project lists these features as available without a membership:
 | iPhone | [app.ipa](releases/app.ipa) | 0.4.0 | iOS 17.0 |
 | Android | [app.apk](releases/app.apk) | 0.4.0 | Android 8.0 |
 
-- **iPhone:** The app is not on the App Store. iPhone install is hard and finicky. As far as I know, you need LocalDevVPN, and your Apple ID must have downloaded the app from the App Store before. See the [iPhone install guide](docs/install-ios.md) and [platform details](docs/ios.md).
+- **iPhone:** The app is not on the App Store. iPhone install is hard and finicky. As far as we know, you need LocalDevVPN, and your Apple ID must have downloaded the app from the App Store before. See the [iPhone install guide](docs/install-ios.md) and [platform details](docs/ios.md).
 - **Android:** The app is not on Google Play. Download and install the APK directly. See the [Android install guide](docs/install-android.md) and [platform details](docs/android.md).
 
 ## Privacy and account risks
 
-The project describes sign-ins as stored on the device: in the iPhone Keychain on iOS and in app-private storage on Android. It also says AI keys you add stay on the phone. You can inspect the source and configuration yourself; open source alone is not a guarantee of security.
+We store sign-ins on the device: in the iPhone Keychain on iOS and in app-private storage on Android. We also keep the AI keys you add on the phone. You can inspect the source and configuration yourself; open source alone is not a guarantee of security.
 
 A lot of the important Grindr logic is all thanks to [Open Grind](https://git.opengrind.org/open-grind/open-grind), an open-source Grindr client. Thank you to its authors and contributors. Open Grind also has a read-only copy on [GitHub](https://github.com/open-grind/open-grind).
 
-The author has not personally experienced a ban while experimenting with the Sniffies API, but that does not guarantee your account is safe. Unofficial clients may violate a service's terms and could result in account restrictions or a ban.
+We have not had a ban while testing the Sniffies API, but that does not guarantee your account is safe. Unofficial clients may violate a service's terms and could result in account restrictions or a ban.
 
 ## Review the code
 
 If you're unsure about installing an unofficial app, you can review the source yourself or use a coding assistant to help. An automated review can miss issues; check its findings and the code before deciding whether to install.
 
-For example, [Freebuff](https://freebuff.com/docs/install) is a coding assistant you can use in a terminal. If you'd like to support the project, here's my [Freebuff referral link](https://freebuff.com/?ref=ref-4cb1fdf8-7c7d-4227-8b35-01abd591e7d5&via=rewards_link) — bonus points if it helps me get a free MacBook Pro.
+For example, [Freebuff](https://freebuff.com/docs/install) is a coding assistant you can use in a terminal. If you'd like to support us, here's our [Freebuff referral link](https://freebuff.com/?ref=ref-4cb1fdf8-7c7d-4227-8b35-01abd591e7d5&via=rewards_link) — bonus points if it helps us get a free MacBook Pro.
 
 To use the CLI, install [Node.js](https://nodejs.org/) and Git, then run:
 
@@ -98,7 +98,7 @@ Help me review and build this repository for [Android/iOS]. Identify required de
 
 ## Build from source
 
-OpenGriffies is made by CtrlAltOrion. The mobile apps are written in Swift for iPhone and Kotlin for Android.
+We are the OpenGriffies team. We write the mobile apps in Swift for iPhone and Kotlin for Android.
 
 - **iPhone:** Open `ios/CtrlAltOrion.xcodeproj` in Xcode. The `CtrlAltOrion` scheme builds the app and widgets.
 - **Android:** Open `android/` in Android Studio, or run `gradle assembleStandardRelease` from that directory with JDK 17 and the Android SDK.
@@ -110,7 +110,7 @@ OpenGriffies is made by CtrlAltOrion. The mobile apps are written in Swift for i
 | --- | --- |
 | `ios/` | Swift app, Xcode project, widgets, assets and configuration |
 | `android/` | Kotlin app, Gradle project, widgets, resources and manifest |
-| `ai-worker/` | Worker for the optional AI auto-responder; the project describes support for LLM API keys |
+| `ai-worker/` | Worker for the optional AI auto-responder; we support LLM API keys here |
 | `infra/` | AWS CloudFormation templates and Lambda handlers for accounts, AI replies, billing and chat |
 | `scripts/` | Helper scripts for member plans |
 | `docs/` | Platform pages, install guides and API notes |
