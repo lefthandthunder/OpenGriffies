@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Grant or revoke chillboyzclub paid by hand (until checkout is wired up).
+# Grant or revoke ctrlaltorion paid by hand (until checkout is wired up).
 #   scripts/grant_paid.sh someone@example.com            # grant
 #   scripts/grant_paid.sh someone@example.com --revoke   # revoke
 #   scripts/grant_paid.sh someone@example.com --trial    # start a trial (remove it with --revoke-trial)
@@ -8,7 +8,7 @@ set -euo pipefail
 email="${1:?email required}"
 action="${2:-}"
 region="${AWS_REGION:-us-east-2}"
-stack="${ACCOUNTS_STACK:-chillboyzclub-accounts}"
+stack="${ACCOUNTS_STACK:-ctrlaltorion-accounts}"
 pool=$(aws cloudformation describe-stacks --region "$region" --stack-name "$stack" \
   --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
 user=$(aws cognito-idp list-users --region "$region" --user-pool-id "$pool" \

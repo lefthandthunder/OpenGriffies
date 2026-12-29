@@ -1,11 +1,11 @@
-# Install fagbook on iPhone
+# Install OpenGriffies on iPhone
 
 This page explains how to install the iPhone app from `releases/app.ipa`.
 
 - Version: 0.4.0 (build 12)
 - Needs: iOS 17.0 or newer
 - Size: about 3.7 MB
-- Bundle ID: `website.chillboyzclub.chillboyz`
+- Bundle ID: `website.ctrlaltorion.opengriffies`
 
 ## Read this first
 
@@ -24,7 +24,7 @@ I used ILoader and its **Import IPA** option.
 3. Install ILoader on the iPhone and open it. Sign in with the Apple ID that downloaded the app from the App Store before.
 4. Tap **Import IPA** in ILoader and pick the `app.ipa` file.
 5. Select the app, then tap install and follow the prompt on the screen.
-6. After the install finishes, open the fagbook app. If iOS asks you to trust the developer, open **Settings → General → VPN & Device Management**, tap your Apple ID and tap **Trust**.
+6. After the install finishes, open the OpenGriffies app. If iOS asks you to trust the developer, open **Settings → General → VPN & Device Management**, tap your Apple ID and tap **Trust**.
 
 ## If it does not work
 

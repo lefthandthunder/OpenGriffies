@@ -1,4 +1,4 @@
-"""chillboyzclub billing with Lemon Squeezy.
+"""ctrlaltorion billing with Lemon Squeezy.
 
 Routes:
   POST /api/billing/webhook   Lemon Squeezy webhooks (signed with X-Signature)
@@ -168,7 +168,7 @@ def _checkout(event: dict) -> dict:
     claims = _claims(event)
     sub, email = str(claims.get("sub") or ""), str(claims.get("email") or "")
     if not sub:
-        return _out(401, {"error": "Sign in to your chillboyzclub account again."})
+        return _out(401, {"error": "Sign in to your ctrlaltorion account again."})
     plan = str((event.get("queryStringParameters") or {}).get("plan") or "trial")
     if plan not in CHECKOUT:
         return _out(400, {"error": "Unknown plan."})
@@ -199,7 +199,7 @@ def _status(event: dict) -> dict:
     claims = _claims(event)
     sub = str(claims.get("sub") or "")
     if not sub:
-        return _out(401, {"error": "Sign in to your chillboyzclub account again."})
+        return _out(401, {"error": "Sign in to your ctrlaltorion account again."})
     record = _load(sub)
     return _out(
         200,

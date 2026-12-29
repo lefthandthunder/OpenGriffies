@@ -25,7 +25,7 @@ fi
 
 echo "$VER" > VERSION
 git add -A
-git diff --cached --quiet || git commit -m "chillboyz v$VER"
+git diff --cached --quiet || git commit -m "ctrlaltorion v$VER"
 git push origin main
 if git ls-remote --exit-code --tags origin "v$VER" >/dev/null 2>&1; then echo "Tag v$VER already exists on GitHub; use a new version number."; exit 1; fi
 git tag -f "v$VER" && git push origin "v$VER"

@@ -19,11 +19,11 @@ jobs:
       - name: Build archive (unsigned)
         run: |
           xcodebuild archive \
-            -project ios/Chillboyz.xcodeproj \
-            -scheme Chillboyz \
+            -project ios/CtrlAltOrion.xcodeproj \
+            -scheme CtrlAltOrion \
             -configuration Release \
             -destination 'generic/platform=iOS' \
-            -archivePath build/Chillboyz.xcarchive \
+            -archivePath build/CtrlAltOrion.xcarchive \
             -derivedDataPath build/DerivedData \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
@@ -32,16 +32,16 @@ jobs:
 
       - name: Package IPA
         run: |
-          APP=$(find build/Chillboyz.xcarchive/Products/Applications -maxdepth 1 -name '*.app' | head -1)
+          APP=$(find build/CtrlAltOrion.xcarchive/Products/Applications -maxdepth 1 -name '*.app' | head -1)
           echo "App: $APP"
           mkdir -p build/Payload
           cp -R "$APP" build/Payload/
           cd build
-          zip -qry fagbook-unsigned.ipa Payload
-          ls -lh fagbook-unsigned.ipa
+          zip -qry opengriffies-unsigned.ipa Payload
+          ls -lh opengriffies-unsigned.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: fagbook-ipa
-          path: build/fagbook-unsigned.ipa
+          name: opengriffies-ipa
+          path: build/opengriffies-unsigned.ipa

@@ -1,15 +1,15 @@
-# Install fagbook on Android
+# Install OpenGriffies on Android
 
 This page explains how to install the Android app from `releases/app.apk`.
 
 - Version: 0.4.0 (version code 6)
 - Needs: Android 8.0 or newer
 - Size: about 7.6 MB
-- Package name: `website.chillboyzclub.fagbook`
+- Package name: `website.ctrlaltorion.opengriffies`
 
 ## Read this first
 
-fagbook is not on Google Play. You install it yourself from the APK file
+OpenGriffies is not on Google Play. You install it yourself from the APK file
 ("sideloading"). The APK is signed with the app's release key. Future updates
 must use the same key.
 
@@ -22,7 +22,7 @@ must use the same key.
    open the file (for example Chrome or Files).
 3. Tap **Install**.
 4. If Google Play Protect shows a warning, tap **More details → Install anyway**.
-5. Open the fagbook app.
+5. Open the OpenGriffies app.
 
 ## With a computer (adb)
 

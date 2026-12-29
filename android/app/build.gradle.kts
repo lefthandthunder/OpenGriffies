@@ -5,27 +5,27 @@ plugins {
 }
 
 android {
-    namespace = "website.chillboyzclub.fagbook"
+    namespace = "website.ctrlaltorion.opengriffies"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "website.chillboyzclub.fagbook"
+        applicationId = "website.ctrlaltorion.opengriffies"
         minSdk = 26
         targetSdk = 35
         versionCode = 6
         versionName = "0.4.0"
     }
 
-    val releaseKeystore = file(System.getenv("FAGBOOK_KEYSTORE") ?: "/Users/ec2-user/android-tools/fagbook-release.jks")
+    val releaseKeystore = file(System.getenv("OPENGRIFFIES_KEYSTORE") ?: "/Users/ec2-user/android-tools/opengriffies-release.jks")
     val hasReleaseKeystore = releaseKeystore.exists()
 
     signingConfigs {
         if (hasReleaseKeystore) {
             create("release") {
                 storeFile = releaseKeystore
-                storePassword = System.getenv("FAGBOOK_KEYSTORE_PASSWORD") ?: "fagbook-release"
-                keyAlias = "fagbook"
-                keyPassword = System.getenv("FAGBOOK_KEY_PASSWORD") ?: "fagbook-release"
+                storePassword = System.getenv("OPENGRIFFIES_KEYSTORE_PASSWORD") ?: "opengriffies-release"
+                keyAlias = "opengriffies"
+                keyPassword = System.getenv("OPENGRIFFIES_KEY_PASSWORD") ?: "opengriffies-release"
             }
         }
     }

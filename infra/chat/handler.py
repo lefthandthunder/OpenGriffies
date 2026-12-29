@@ -1,4 +1,4 @@
-"""chillboyzclub members' chat: one group room plus private messages with the owner.
+"""ctrlaltorion members' chat: one group room plus private messages with the owner.
 
 Every route needs a member ID token (API Gateway JWT authorizer). The owner is the
 member whose verified email is OWNER_EMAIL; they see every private thread and can
@@ -56,7 +56,7 @@ def _who(event: dict) -> dict:
     claims = (((event.get("requestContext") or {}).get("authorizer") or {}).get("jwt") or {}).get("claims") or {}
     sub = str(claims.get("sub") or "")
     if not SUB_RE.match(sub):
-        raise Fault(401, "Sign in to your chillboyzclub account again.")
+        raise Fault(401, "Sign in to your ctrlaltorion account again.")
     email = str(claims.get("email") or "").lower()
     verified = str(claims.get("email_verified")).lower() == "true"
     return {"sub": sub, "owner": bool(OWNER_EMAIL) and verified and email == OWNER_EMAIL}
@@ -73,7 +73,7 @@ def _body(event: dict) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-OWNER_NAME = "chillboyzclub"
+OWNER_NAME = "ctrlaltorion"
 
 
 def _profile(sub: str, owner: bool = False) -> dict:
@@ -152,7 +152,7 @@ def post(who: dict, data: dict) -> dict:
         raise Fault(400, f"Keep it under {MAX_TEXT} characters.")
     prof = _profile(who["sub"], who["owner"])
     if prof.get("banned") and not who["owner"]:
-        raise Fault(403, "You can't post in the chillboyzclub chat.")
+        raise Fault(403, "You can't post in the ctrlaltorion chat.")
     if not prof.get("name"):
         raise Fault(409, "Pick a nickname first.")
     now = int(time.time() * 1000)
@@ -194,7 +194,7 @@ def set_profile(who: dict, data: dict) -> dict:
         name = re.sub(r"\s+", " ", str(data.get("name") or "")).strip()
         if not NAME_RE.match(name):
             raise Fault(400, "Use 2 to 24 letters, numbers, spaces, dots or dashes.")
-        if name.lower().replace(" ", "") in ("chillboyzclub", "admin", "owner", "mod") and not who["owner"]:
+        if name.lower().replace(" ", "") in ("ctrlaltorion", "admin", "owner", "mod") and not who["owner"]:
             raise Fault(400, "Pick a different nickname.")
         sets.append("#n = :n"); values[":n"] = name; names["#n"] = "name"
     if "photo" in data:

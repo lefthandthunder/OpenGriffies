@@ -1,7 +1,7 @@
-"""chillboyzclub web sign-in API.
+"""ctrlaltorion web sign-in API.
 
 Runs as an AWS Lambda behind an API Gateway HTTP API and talks to the
-chillboyzclub Cognito user pool. The session is a signed, HttpOnly cookie
+ctrlaltorion Cognito user pool. The session is a signed, HttpOnly cookie
 carrying the Cognito refresh token, so nothing is stored server-side.
 
 Routes (all under /api/club):

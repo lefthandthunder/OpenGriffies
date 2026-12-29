@@ -1,14 +1,14 @@
-# chillboyz desktop builds
+# ctrlaltorion desktop builds
 
-chillboyz ships as a native window around the same local server: `desktop/app.py` starts `server.py` on a free `127.0.0.1` port and opens it with pywebview (WKWebView on macOS, WebView2 on Windows).
+ctrlaltorion ships as a native window around the same local server: `desktop/app.py` starts `server.py` on a free `127.0.0.1` port and opens it with pywebview (WKWebView on macOS, WebView2 on Windows).
 
 ## Build in CI (recommended)
 
 macOS apps have to be built on a Mac and Windows apps on Windows, so the GitHub Actions workflow in `.github/workflows/desktop.yml` builds all three:
 
-- `chillboyz-<version>-mac-apple-silicon.dmg` (Apple Silicon)
-- `chillboyz-<version>-mac-intel.dmg` (Intel)
-- `chillboyz-<version>-windows-x64.exe`
+- `ctrlaltorion-<version>-mac-apple-silicon.dmg` (Apple Silicon)
+- `ctrlaltorion-<version>-mac-intel.dmg` (Intel)
+- `ctrlaltorion-<version>-windows-x64.exe`
 
 Run it from the Actions tab (**Desktop builds → Run workflow**) and download the artifacts, or push a tag like `v0.1.0` to attach them to a GitHub release.
 

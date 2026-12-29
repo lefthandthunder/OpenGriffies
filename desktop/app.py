@@ -1,4 +1,4 @@
-"""chillboyz desktop launcher.
+"""ctrlaltorion desktop launcher.
 
 Starts the local server on a free 127.0.0.1 port and opens it in a native,
 resizable window (pywebview) that remembers its size and position. Falls back
@@ -95,7 +95,7 @@ def main() -> None:
 
             webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
             win = webview.create_window(
-                "chillboyz",
+                "ctrlaltorion",
                 url,
                 resizable=True,
                 fullscreen=False,
@@ -111,7 +111,7 @@ def main() -> None:
             print(f"Native window unavailable ({exc}); opening your browser instead.")
 
     webbrowser.open(url)
-    print(f"chillboyz is running at {url}. Press Ctrl+C to quit.")
+    print(f"ctrlaltorion is running at {url}. Press Ctrl+C to quit.")
     try:
         while True:
             time.sleep(3600)

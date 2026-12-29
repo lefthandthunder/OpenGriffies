@@ -56,6 +56,8 @@ struct Card: Identifiable, Hashable {
     var traits = Traits()
     /// Grindr already applied these filter keys server-side, so a missing value still counts.
     var serverFiltered: Set<FilterKey> = []
+    /// Sniffies account slot that fetched this profile ("s1"..."s7" or "anon").
+    var accountKey: String = ""
 }
 
 /// Body, position and tribe as the desktop app's shared slugs, so one filter fits both networks.
@@ -222,6 +224,8 @@ struct BlockedPairProfile: Identifiable {
     let userId: String
     var profile: Profile?
     var error: String?
+    /// Account that could still load this blocked profile ("anon" or "s1"..."s7").
+    var accountKey: String? = nil
     var id: String { userId }
 }
 
@@ -393,6 +397,8 @@ struct Conversation: Identifiable, Hashable {
     var preview: String
     var lastAt: Date?
     var mine: Bool
+    /// Account slot that owns this conversation ("s1"..."s7", "anon" or "grindr").
+    var accountKey: String = ""
 }
 
 struct Message: Identifiable, Hashable {
@@ -411,6 +417,8 @@ struct ChatTarget: Hashable {
     var title: String
     var photo: [URL]
     var sniffiesGeneration: UInt64? = nil
+    /// Sniffies account slot that sends and reads this chat ("s1"..."s7" or "anon").
+    var accountKey: String? = nil
 }
 
 struct Thread {

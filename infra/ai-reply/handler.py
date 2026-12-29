@@ -1,4 +1,4 @@
-"""chillboyzclub AI replies. Per day: paid DAILY_CAP, trial TRIAL_DAILY_CAP, everyone else FREE_DAILY_CAP (0).
+"""ctrlaltorion AI replies. Per day: paid DAILY_CAP, trial TRIAL_DAILY_CAP, everyone else FREE_DAILY_CAP (0).
 
 API Gateway's JWT authorizer has already checked the Cognito ID token before
 this runs. The model is called with this function's IAM role, so no AI or AWS
@@ -94,7 +94,7 @@ def handler(event, _context):
     claims = (((event.get("requestContext") or {}).get("authorizer") or {}).get("jwt") or {}).get("claims") or {}
     sub = str(claims.get("sub") or "")
     if not sub or claims.get("token_use") not in (None, "id"):
-        return _out(401, {"error": "Sign in to your chillboyzclub account again."})
+        return _out(401, {"error": "Sign in to your ctrlaltorion account again."})
     groups = _groups(claims)
     paid = PAID_GROUP in groups
     if paid:
@@ -106,7 +106,7 @@ def handler(event, _context):
     else:
         cap = FREE_DAILY_CAP
     if cap <= 0:
-        return _out(402, {"error": "AI Reply is part of chillboyzclub paid. Upgrade in Settings to keep using it."})
+        return _out(402, {"error": "AI Reply is part of ctrlaltorion paid. Upgrade in Settings to keep using it."})
     try:
         raw = event.get("body") or "{}"
         if event.get("isBase64Encoded"):
@@ -151,7 +151,7 @@ def handler(event, _context):
             inferenceConfig={"maxTokens": 256, "temperature": 0.75},
         )
     except ClientError:
-        return _out(502, {"error": "chillboyzclub AI is busy. Try again in a moment."})
+        return _out(502, {"error": "ctrlaltorion AI is busy. Try again in a moment."})
     parts = result["output"]["message"]["content"]
     reply = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
     if not reply:

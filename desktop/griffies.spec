@@ -1,4 +1,4 @@
-# PyInstaller spec for chillboyz. Build from the repo root:
+# PyInstaller spec for ctrlaltorion. Build from the repo root:
 #   pyinstaller desktop/griffies.spec --noconfirm
 import sys
 from pathlib import Path
@@ -29,7 +29,7 @@ import json, os
 version = os.environ.get("GRIFFIES_VERSION", "").strip().lstrip("vV") or (root / "VERSION").read_text().strip()
 (root / "desktop" / "VERSION").write_text(version)
 datas = [(str(root / "static"), "static"), (str(root / "desktop" / "VERSION"), ".")]
-print(f"Building chillboyz {version}")
+print(f"Building ctrlaltorion {version}")
 map_key = os.environ.get("GRIFFIES_AWS_MAP_KEY", "").strip()
 accounts_client = os.environ.get("GRIFFIES_ACCOUNTS_CLIENT_ID", "").strip()
 bundle = {}
@@ -60,11 +60,11 @@ a = Analysis(
 pyz = PYZ(a.pure)
 
 if is_mac:
-    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="chillboyz", console=False, icon=icon)
-    coll = COLLECT(exe, a.binaries, a.datas, name="chillboyz")
+    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="ctrlaltorion", console=False, icon=icon)
+    coll = COLLECT(exe, a.binaries, a.datas, name="ctrlaltorion")
     app = BUNDLE(
         coll,
-        name="chillboyz.app",
+        name="ctrlaltorion.app",
         icon=icon,
         bundle_identifier="com.ctrlaltorion.griffies",
         info_plist={
@@ -72,9 +72,9 @@ if is_mac:
             "CFBundleVersion": version,
             "NSHighResolutionCapable": True,
             "LSMinimumSystemVersion": "11.0",
-            "NSLocationWhenInUseUsageDescription": "chillboyz uses your location only when you tap Use my location on the map.",
+            "NSLocationWhenInUseUsageDescription": "ctrlaltorion uses your location only when you tap Use my location on the map.",
         },
     )
 else:
-    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="chillboyz", console=False, icon=icon, upx=False)
-    coll = COLLECT(exe, a.binaries, a.datas, name="chillboyz", upx=False)
+    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="ctrlaltorion", console=False, icon=icon, upx=False)
+    coll = COLLECT(exe, a.binaries, a.datas, name="ctrlaltorion", upx=False)

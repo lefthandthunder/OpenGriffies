@@ -1,11 +1,11 @@
-# fagbook on iPhone
+# OpenGriffies on iPhone
 
-fagbook for iPhone brings Sniffies and Grindr into one app. The current build is
+OpenGriffies for iPhone brings Sniffies and Grindr into one app. The current build is
 **0.4.0** (build 12). It needs iOS 17.0 or newer.
 
 - Download: [`releases/app.ipa`](../releases/app.ipa)
 - Install guide: [Install on iPhone](install-ios.md)
-- Source code: [`ios/`](../ios) in Swift (Xcode project `Chillboyz.xcodeproj`)
+- Source code: [`ios/`](../ios) in Swift (Xcode project `CtrlAltOrion.xcodeproj`)
 
 ## Install
 
@@ -15,8 +15,8 @@ from the App Store before. A recent fix may exist, but it is not confirmed.
 See [Install on iPhone](install-ios.md) for the full steps. I used ILoader and
 its **Import IPA** option.
 
-To build it yourself, open `ios/Chillboyz.xcodeproj` in Xcode and run the
-`Chillboyz` scheme.
+To build it yourself, open `ios/CtrlAltOrion.xcodeproj` in Xcode and run the
+`CtrlAltOrion` scheme.
 
 ## Features
 
@@ -71,11 +71,11 @@ To build it yourself, open `ios/Chillboyz.xcodeproj` in Xcode and run the
 
 ### Home screen widgets
 
-Add these fagbook widgets from the iPhone widget gallery:
+Add these OpenGriffies widgets from the iPhone widget gallery:
 
 - **Inbox** — unread chats and online count.
 - **Chats** — recent conversations.
-- **FAG logo** — small logo widget with unread count.
+- **OpenGriffies logo** — small logo widget with unread count.
 - **Recap** — profile, chat and Grindr view counts.
 
 Widgets show online names with the green glow, network logos (or plain text
@@ -92,4 +92,4 @@ Tactical, Leather or Crimson.
 
 ## Not affiliated
 
-fagbook is an unofficial client. It is not affiliated with Sniffies or Grindr.
+OpenGriffies is an unofficial client. It is not affiliated with Sniffies or Grindr.

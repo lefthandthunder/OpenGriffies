@@ -2,8 +2,8 @@ import Foundation
 
 /// Shared between the app and the widget extension.
 enum WidgetShared {
-    static let appGroup = "group.website.chillboyzclub.chillboyz"
-    static let urlScheme = "fagbook"
+    static let appGroup = "group.website.ctrlaltorion.opengriffies"
+    static let urlScheme = "opengriffies"
 
     /// AltStore and SideStore rename the App Group when they sign with a free
     /// Apple ID, and write the new name into ALTAppGroups in Info.plist.
@@ -383,7 +383,7 @@ enum WidgetStore {
     }
 }
 
-/// Links from widgets back into the app: fagbook://chat?source=...&userId=...&conversationId=...&name=...
+/// Links from widgets back into the app: opengriffies://chat?source=...&userId=...&conversationId=...&name=...
 enum WidgetDeepLink {
     static func chatURL(source: String, conversationId: String, userId: String, name: String) -> URL? {
         var comps = URLComponents()

@@ -1,6 +1,6 @@
-# fagbook for Android (v0.2.3)
+# OpenGriffies for Android (v0.2.3)
 
-An Android version of the iPhone app fagbook (the Chillboyz iOS app). Sign in to
+An Android version of the iPhone app OpenGriffies (the CtrlAltOrion iOS app). Sign in to
 Sniffies, Grindr, or both, and see both on one grid.
 
 This is a new app. It is written in Kotlin with Jetpack Compose. It uses the same
@@ -52,26 +52,26 @@ You need JDK 17, the Android SDK (platform 35, build-tools 35.0.0) and Gradle 8.
 On this Mac mini they are in `~/android-tools`:
 
 ```bash
-cd fagbook-android
+cd opengriffies-android
 export JAVA_HOME=$HOME/android-tools/jdk-17.0.21.1+2/Contents/Home
 export ANDROID_HOME=$HOME/android-tools/sdk
 ~/android-tools/gradle-8.11.1/bin/gradle assembleRelease
 ```
 
 The signed APK is written to `app/build/outputs/apk/release/app-release.apk`.
-A copy is in `dist/fagbook-0.2.3.apk`.
+A copy is in `dist/opengriffies-0.2.3.apk`.
 
-The launcher icon comes from `icon/fagbook-icon-source.png` (sent by email, subject
+The launcher icon comes from `icon/opengriffies-icon-source.png` (sent by email, subject
 "Apk app icon"). It was resized into `app/src/main/res/mipmap-*/ic_launcher.png`
 (48, 72, 96, 144 and 192 px).
 
-The release key is at `~/android-tools/fagbook-release.jks` (alias `fagbook`).
-The passwords are `fagbook-release` unless you set `FAGBOOK_KEYSTORE_PASSWORD` and
-`FAGBOOK_KEY_PASSWORD`. Keep this key: updates must be signed with the same key.
+The release key is at `~/android-tools/opengriffies-release.jks` (alias `OpenGriffies`).
+The passwords are `opengriffies-release` unless you set `OPENGRIFFIES_KEYSTORE_PASSWORD` and
+`OPENGRIFFIES_KEY_PASSWORD`. Keep this key: updates must be signed with the same key.
 
 ## Install it
 
-1. Copy `dist/fagbook-0.2.3.apk` to the Android phone.
+1. Copy `dist/opengriffies-0.2.3.apk` to the Android phone.
 2. Open it, and allow "Install unknown apps" for the app you opened it from.
 3. It needs Android 8.0 or newer.
 
@@ -85,7 +85,7 @@ The passwords are `fagbook-release` unless you set `FAGBOOK_KEYSTORE_PASSWORD` a
 ## Layout
 
 ```
-app/src/main/java/website/chillboyzclub/fagbook/
+app/src/main/java/website/ctrlaltorion/opengriffies/
   MainActivity.kt       App entry, tabs, back stack, notice dialog
   Screens.kt            Welcome, Nearby, Chats, Chat, shared rows and bubbles
   AccountsScreen.kt     Accounts tab: sign-in, location, privacy, Bark, Away

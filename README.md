@@ -1,10 +1,10 @@
-# fagbook
+# OpenGriffies
 
-![fagbook — Sniffies + Grindr. One grid.](images/hero.png)
+![OpenGriffies — Sniffies + Grindr. One grid.](images/hero.png)
 
-fagbook is an open-source, unofficial mobile client for Sniffies and Grindr. It brings both services into one app, with features that may otherwise require a paid membership, plus a few extras of its own.
+OpenGriffies is an open-source, unofficial mobile client for Sniffies and Grindr. It brings both services into one app, with features that may otherwise require a paid membership, plus a few extras of its own.
 
-fagbook is not affiliated with Sniffies or Grindr.
+OpenGriffies is not affiliated with Sniffies or Grindr.
 
 [Download for iPhone](releases/app.ipa) · [Download for Android](releases/app.apk) · [Build from source](#build-from-source) · [Donate](#donate)
 
@@ -24,10 +24,20 @@ The project lists these features as available without a membership:
 ### Sniffies
 
 - Read receipts and additional filters
-- Switch to an anonymous account
-- See who blocked you using the anonymous account to find profiles unavailable to your main account
+- Link up to 7 Sniffies accounts at the same time, each with its own color for chats and grid logos
+- Summon or terminate an anonymous profile
+- Switch the sending account in a chat when more than one account is linked
+- See who blocked you using the anonymous profile or any linked account that still has access
 - Save profiles locally, including profiles later deleted or blocked
+- Community chat: read posts with any account, send only when a linked account is Premium
 - Location spoofing
+
+### Photos and profiles
+
+- Show all photos on a profile, plus photos the person sends in chat
+- A photo sent by a photoless profile becomes that profile's photo
+- Default silhouette for profiles without photos, with optional custom default photos from your gallery
+- Per-account chat filter in the inbox
 
 ## Download and install
 
@@ -55,15 +65,15 @@ To use the CLI, install [Node.js](https://nodejs.org/) and Git, then run:
 
 ```bash
 npm install -g freebuff
-git clone https://github.com/mitchellorion/fagbook.git
-cd fagbook
+git clone https://github.com/mitchellorion/opengriffies.git
+cd OpenGriffies
 freebuff
 ```
 
 Try this review prompt:
 
 ```text
-Audit the iOS and Android app files in mitchellorion/fagbook, along with related repository files, for malicious or risky code. Look for unfamiliar servers or hardcoded domains, exposed secrets or keys, obfuscated blobs, runtime code downloads, permissions, access to contacts, location, clipboard, microphone or camera, trackers or analytics, disabled TLS or ATS checks, JavaScript bridges in WebViews, shell commands and suspicious dependencies. For each verified finding, give the file and line, a code quote, what it does and its severity. Report only what you can verify, and distinguish expected behavior from actual risks.
+Audit the iOS and Android app files in mitchellorion/opengriffies, along with related repository files, for malicious or risky code. Look for unfamiliar servers or hardcoded domains, exposed secrets or keys, obfuscated blobs, runtime code downloads, permissions, access to contacts, location, clipboard, microphone or camera, trackers or analytics, disabled TLS or ATS checks, JavaScript bridges in WebViews, shell commands and suspicious dependencies. For each verified finding, give the file and line, a code quote, what it does and its severity. Report only what you can verify, and distinguish expected behavior from actual risks.
 ```
 
 To ask for help building, try:
@@ -76,9 +86,9 @@ Help me review and build this repository for [Android/iOS]. Identify required de
 
 The mobile apps are written in Swift for iPhone and Kotlin for Android.
 
-- **iPhone:** Open `ios/Chillboyz.xcodeproj` in Xcode. The `Chillboyz` scheme builds the app and widgets.
+- **iPhone:** Open `ios/CtrlAltOrion.xcodeproj` in Xcode. The `CtrlAltOrion` scheme builds the app and widgets.
 - **Android:** Open `android/` in Android Studio, or run `gradle assembleStandardRelease` from that directory with JDK 17 and the Android SDK.
-- **F-Droid flavor:** Run `gradle assembleFdroidRelease` from `android/`. This builds a separate app named **F*G** (`website.chillboyzclub.fagbook.fdroid`) that can be installed alongside the standard app. Its F-Droid metadata is in `fastlane/`.
+- **F-Droid flavor:** Run `gradle assembleFdroidRelease` from `android/`. This builds a separate app named **F*G** (`website.ctrlaltorion.opengriffies.fdroid`) that can be installed alongside the standard app. Its F-Droid metadata is in `fastlane/`.
 
 ## Repository layout
 
@@ -95,7 +105,7 @@ The mobile apps are written in Swift for iPhone and Kotlin for Android.
 
 ## Donate
 
-fagbook is free. If it helps you, a tip helps cover build and hosting costs.
+OpenGriffies is free. If it helps you, a tip helps cover build and hosting costs.
 
 [PayPal](https://paypal.me/ctrlaltorionllc) · [Venmo](https://venmo.com/u/Mitchell-Beale-2)
 
@@ -106,4 +116,4 @@ F-Droid users can also use the Donate link on the app page.
 
 ## License and credit
 
-fagbook is free software under the GNU General Public License v3.0. See [LICENSE](LICENSE). It is an unofficial client and is not affiliated with Sniffies or Grindr.
+OpenGriffies is free software under the GNU General Public License v3.0. See [LICENSE](LICENSE). It is an unofficial client and is not affiliated with Sniffies or Grindr.

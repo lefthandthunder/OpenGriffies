@@ -27,7 +27,7 @@ fi
 git check-ignore -q local-config.json || { echo "local-config.json is not ignored; stopping so the key isn't committed."; exit 1; }
 git switch "$BRANCH" 2>/dev/null || git switch -c "$BRANCH"
 git add -A
-git diff --cached --quiet || git commit -m "Desktop build: chillboyz redesign, AI Reply, map, filters"
+git diff --cached --quiet || git commit -m "Desktop build: ctrlaltorion redesign, AI Reply, map, filters"
 git push -u origin "$BRANCH"
 
 # 4. Run the Mac build and wait for it

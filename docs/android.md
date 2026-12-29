@@ -1,8 +1,8 @@
-# fagbook on Android
+# OpenGriffies on Android
 
-fagbook for Android brings Sniffies and Grindr into one app. The current build is
+OpenGriffies for Android brings Sniffies and Grindr into one app. The current build is
 **0.4.0** (version code 6). It needs Android 8.0 or newer and the package name
-is `website.chillboyzclub.fagbook`.
+is `website.ctrlaltorion.opengriffies`.
 
 - Download: [`releases/app.apk`](../releases/app.apk)
 - Install guide: [Install on Android](install-android.md)
@@ -74,11 +74,11 @@ Android now has the same features as the iPhone app:
 
 ### Home screen widgets
 
-Add these fagbook widgets from your Android home screen:
+Add these OpenGriffies widgets from your Android home screen:
 
 - **Inbox** — unread chats and online count.
 - **Chats** — recent conversations.
-- **FAG logo** — small logo widget with unread count.
+- **OpenGriffies logo** — small logo widget with unread count.
 - **Recap** — profile, chat and Grindr view counts.
 
 Widgets show online names with the green glow, network logos (or plain text
@@ -94,4 +94,4 @@ Tactical, Leather or Crimson.
 
 ## Not affiliated
 
-fagbook is an unofficial client. It is not affiliated with Sniffies or Grindr.
+OpenGriffies is an unofficial client. It is not affiliated with Sniffies or Grindr.

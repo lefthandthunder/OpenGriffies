@@ -13,7 +13,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Fagbook">
+        android:theme="@style/Theme.OpenGriffies">
         <activity
             android:name=".MainActivity"
             android:exported="false"
@@ -50,7 +50,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps Sniffies and Grindr sessions polling for message alerts and widgets while fagbook is in the background." />
+                android:value="Keeps Sniffies and Grindr sessions polling for message alerts and widgets while OpenGriffies is in the background." />
         </service>
 
         <receiver android:name=".InboxWidgetProvider" android:exported="false">
