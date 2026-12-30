@@ -1,5 +1,6 @@
 package website.ctrlaltorion.opengriffies
 
+import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.KeyFactory
@@ -218,6 +219,7 @@ class GrindrClient(session: GrindrSession?, private val persist: (GrindrSession?
         }
     }
 
+    @Synchronized
     private fun store(email: String, data: JSONObject, device: String) {
         val sessionId = data.str("sessionId")
         val authToken = data.str("authToken")
@@ -340,6 +342,7 @@ class GrindrClient(session: GrindrSession?, private val persist: (GrindrSession?
         pendingVerification = null
     }
 
+    @Synchronized
     fun logout() {
         session = null
         removed.clear()
@@ -361,7 +364,12 @@ class GrindrClient(session: GrindrSession?, private val persist: (GrindrSession?
         if (result.status != 200 || data == null || data.str("sessionId") == null) {
             throw ApiError(401, "Grindr asked you to sign in again.")
         }
-        store(current.email, data, current.device)
+        synchronized(this) {
+            // A refresh that started before logout or a switch must not replace the active account.
+            val active = session?.takeIf { it.email == current.email && it.profileId == current.profileId }
+                ?: throw ApiError(401, "Sign in to Grindr.")
+            if (active.sessionId == current.sessionId) store(current.email, data, current.device)
+        }
     }
 
     // MARK: Location
@@ -749,16 +757,17 @@ class GrindrClient(session: GrindrSession?, private val persist: (GrindrSession?
     }
 
     /** Your Grindr photo drawer (GET /v4/chat/media/drawer), newest photos first. */
-    suspend fun drawerPhotos(): List<DrawerPhoto> {
-        val result = call("GET", "/v4/chat/media/drawer")
+    suspend fun drawerPhotos(albumAccount: String? = null): List<DrawerPhoto> {
+        val result = if (albumAccount != null) ownedAlbumCall("GET", "/v4/chat/media/drawer", albumAccount)
+            else call("GET", "/v4/chat/media/drawer")
         if (result.status != 200) return emptyList()
-        val root = result.json() ?: return emptyList()
         val items = ArrayList<JSONObject>()
         // The answer is a list, or an object whose values hold the list.
         if (result.body.trimStart().startsWith("[")) {
             val arr = try { JSONArray(result.body) } catch (e: Exception) { null }
             if (arr != null) for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { items.add(it) }
         } else {
+            val root = result.json() ?: return emptyList()
             for (key in root.keys()) {
                 val arr = root.optJSONArray(key) ?: continue
                 var got = 0
@@ -1175,6 +1184,44 @@ class GrindrClient(session: GrindrSession?, private val persist: (GrindrSession?
         val url = try { java.net.URL(text) } catch (e: Exception) { return null }
         if (url.protocol != "https" || url.userInfo != null) return null
         return text
+    }
+
+    /** Bind album reads and writes to the account that opened the picker. Do not replay writes. */
+    private suspend fun ownedAlbumCall(method: String, path: String, account: String, body: JSONObject? = null): HttpResult {
+        if (session?.email != account) throw ApiError(401, "Sign in to Grindr.")
+        refreshIfNeeded()
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        val current = session?.takeIf { it.email == account } ?: throw ApiError(401, "Sign in to Grindr.")
+        val result = raw(method, path, body, device = current.device, sessionId = current.sessionId)
+        if (session?.email != account) throw ApiError(401, "The Grindr account changed.")
+        return requireOK(result, setOf(200, 201, 202, 204))
+    }
+
+    suspend fun ownedAlbums(account: String): List<OwnedAlbum> {
+        val rows = ownedAlbumCall("GET", "/v1/albums", account).json()?.optJSONArray("albums")
+            ?: throw ApiError(502, "Grindr returned an unreadable album list.")
+        return (0 until rows.length()).mapNotNull { index ->
+            val row = rows.optJSONObject(index) ?: return@mapNotNull null
+            val id = row.digits("albumId")?.toLongOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+            OwnedAlbum(id, row.str("albumName").orEmpty(), row.optJSONArray("content")?.length() ?: 0, row.opt("isShareable") == true)
+        }.distinctBy { it.id }
+    }
+
+    suspend fun createOwnedAlbum(name: String, account: String) {
+        if (name.isEmpty() || name.length > 255) throw ApiError(400, "Enter an album name of up to 255 characters.")
+        ownedAlbumCall("POST", "/v2/albums", account, JSONObject().put("albumName", name))
+    }
+
+    suspend fun addOwnedAlbumPhoto(mediaId: Long, albumId: Long, account: String) {
+        if (mediaId <= 0 || albumId <= 0) throw ApiError(400, "Invalid album or photo.")
+        ownedAlbumCall("POST", "/v1/albums/$albumId/content/chat/list-by-id?isFresh=false", account,
+            JSONObject().put("ids", JSONArray().put(mediaId)))
+    }
+
+    suspend fun shareOwnedAlbum(albumId: Long, profileId: Long, expiry: AlbumShareExpiry, account: String) {
+        if (albumId <= 0 || profileId <= 0) throw ApiError(400, "Invalid album or recipient.")
+        ownedAlbumCall("POST", "/v4/albums/$albumId/shares", account, JSONObject().put("profiles", JSONArray()
+            .put(JSONObject().put("profileId", profileId).put("expirationType", expiry.name))))
     }
 
     /** Albums other profiles shared with you (POST /v3/pressie-albums/feed). */

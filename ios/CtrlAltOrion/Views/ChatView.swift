@@ -16,6 +16,12 @@ struct ChatView: View {
     @State private var loaded = false
     @State private var showPhotoDrawer = false
     @State private var viewerPhoto: PhotoView?
+    @State private var showAlbumShare = false
+    private var albumAccount: String? {
+        guard target.source == .grindr, let account = model.grindrEmail, galleryAccount == account,
+              let conversation = target.conversationId, galleryConversation == conversation, error == nil else { return nil }
+        return account
+    }
     @State private var showChatPhotos = false
     @State private var galleryAccount: String?
     @State private var galleryConversation: String?
@@ -146,6 +152,11 @@ struct ChatView: View {
                 }
                 .disabled(sending)
                 .accessibilityLabel("Photo drawer")
+                if albumAccount != nil {
+                    Button { showAlbumShare = true } label: {
+                        Image(systemName: "rectangle.stack").foregroundStyle(accent).frame(width: 30, height: 36)
+                    }.disabled(sending).accessibilityLabel("Share an album")
+                }
                 TextField("Message", text: $draft, axis: .vertical)
                     .onChange(of: draft) { _, _ in sendError = nil }
                     .lineLimit(1...5)
@@ -230,6 +241,10 @@ struct ChatView: View {
         .sheet(isPresented: $showChatPhotos) {
             ChatPhotoGallery(photos: galleryPhotos)
         }
+        .sheet(isPresented: $showAlbumShare) {
+            if let account = albumAccount { MyGrindrAlbumsView(account: account, target: target) }
+        }
+        .onChange(of: albumAccount) { _, _ in showAlbumShare = false }
         .onChange(of: model.grindrEmail) { _, _ in
             galleryAccount = nil
             galleryConversation = nil

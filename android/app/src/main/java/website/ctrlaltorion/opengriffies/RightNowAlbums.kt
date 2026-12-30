@@ -12,8 +12,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -24,6 +28,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +56,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** The purple color Grindr uses for the Hosting and Right Now emblems. */
@@ -218,6 +224,9 @@ private fun RightNowDialog(model: AppModel, onClose: () -> Unit) {
 fun AlbumsScreen(model: AppModel, onBack: () -> Unit, onOpen: (SharedAlbum) -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var search by remember { mutableStateOf("") }
+    val account = model.grindrEmail
+    var showMine by remember(account) { mutableStateOf(false) }
+    if (showMine && account != null) MyGrindrAlbumsDialog(model, account) { showMine = false }
     val query = search.trim()
     val matching = model.sharedAlbums.filter {
         query.isEmpty() || it.name.contains(query, ignoreCase = true) || it.ownerName.contains(query, ignoreCase = true)
@@ -234,6 +243,11 @@ fun AlbumsScreen(model: AppModel, onBack: () -> Unit, onOpen: (SharedAlbum) -> U
             title = { Text("Albums shared with you", fontWeight = FontWeight.Bold) },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = CB.background, titleContentColor = CB.text),
         )
+        if (account != null) {
+            OutlinedButton(onClick = { showMine = true }, modifier = Modifier.padding(horizontal = 14.dp)) {
+                Text("My albums")
+            }
+        }
         error?.let { Text(it, color = CB.danger, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp)) }
         if (model.loadingAlbums && model.sharedAlbums.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = CB.blue) }
@@ -393,4 +407,153 @@ fun AlbumScreen(
             }
         }
     }
+}
+
+/** Manage one account's own albums, or share one directly with the open chat. */
+@Composable
+fun MyGrindrAlbumsDialog(model: AppModel, account: String, target: ChatTarget? = null, onClose: () -> Unit) {
+    var albums by remember(account, target) { mutableStateOf<List<OwnedAlbum>?>(null) }
+    var selected by remember(account, target) { mutableStateOf<OwnedAlbum?>(null) }
+    var photos by remember(account, target) { mutableStateOf<List<DrawerPhoto>?>(null) }
+    var selectedPhoto by remember(account, target) { mutableStateOf<DrawerPhoto?>(null) }
+    var expiry by remember(account, target) { mutableStateOf(AlbumShareExpiry.ONE_DAY) }
+    var creating by remember(account, target) { mutableStateOf(false) }
+    var albumName by remember(account, target) { mutableStateOf("") }
+    var busy by remember(account, target) { mutableStateOf(true) }
+    var error by remember(account, target) { mutableStateOf<String?>(null) }
+    var notice by remember(account, target) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val currentAlbum = selected
+    val photo = selectedPhoto
+    val title = when {
+        target != null -> "Share album with ${target.title}"
+        creating -> "New album"
+        currentAlbum != null -> "Add photo to ${currentAlbum.title}"
+        else -> "My albums"
+    }
+
+    suspend fun loadAlbums() { albums = model.ownGrindrAlbums(account) }
+
+    fun runAction(operation: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        error = null
+        notice = null
+        scope.launch {
+            try { operation() }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { error = e.message ?: "Could not complete this album action." }
+            finally { busy = false }
+        }
+    }
+
+    LaunchedEffect(account, target) {
+        try { loadAlbums() }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { error = e.message ?: "Could not load your albums." }
+        finally { busy = false }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onClose() },
+        title = { Text(title) },
+        text = {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (busy) item { CircularProgressIndicator(modifier = Modifier.size(24.dp)) }
+                error?.let { message -> item { Text(message, color = CB.danger) } }
+                notice?.let { message -> item { Text(message) } }
+                when {
+                    creating -> item {
+                        OutlinedTextField(value = albumName, onValueChange = { albumName = it.take(255) },
+                            label = { Text("Album name") }, singleLine = true, enabled = !busy)
+                    }
+                    target == null && currentAlbum != null -> {
+                        item { Text("Choose one of your saved Grindr chat photos.") }
+                        if (photos == null && !busy) item {
+                            TextButton(onClick = { runAction { photos = model.ownGrindrAlbumPhotos(account) } }) { Text("Reload photos") }
+                        }
+                        if (photos?.isEmpty() == true) item { Text("No photos in your Grindr drawer.") }
+                        itemsIndexed(photos.orEmpty(), key = { _, item -> item.id }) { index, item ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable(enabled = !busy) { selectedPhoto = item }.padding(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = item == photo, onClick = null, enabled = !busy, modifier = Modifier.padding(8.dp))
+                                RemoteImage(item.urls, modifier = Modifier.size(68.dp).clip(RoundedCornerShape(8.dp)))
+                                Text("Saved photo ${index + 1}", modifier = Modifier.padding(start = 8.dp))
+                            }
+                        }
+                    }
+                    else -> {
+                        if (target == null) item {
+                            TextButton(onClick = { notice = null; error = null; creating = true }, enabled = !busy) { Text("New album") }
+                        }
+                        if (albums == null && !busy) item {
+                            TextButton(onClick = { runAction { loadAlbums() } }) { Text("Reload albums") }
+                        }
+                        if (albums?.isEmpty() == true) item { Text("You don’t have any albums yet.") }
+                        items(albums.orEmpty(), key = { it.id }) { album ->
+                            val enabled = !busy && (target == null || album.shareable)
+                            Row(Modifier.fillMaxWidth().clickable(enabled = enabled) {
+                                selected = album
+                                error = null
+                                notice = null
+                                if (target == null) runAction { photos = model.ownGrindrAlbumPhotos(account) }
+                            }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (target != null) RadioButton(selected = album == selected, onClick = null, enabled = enabled,
+                                    modifier = Modifier.padding(end = 8.dp))
+                                Column {
+                                    Text(album.title)
+                                    Text(if (target != null && !album.shareable) "Not available to share" else "${album.count} items", color = CB.muted)
+                                }
+                            }
+                        }
+                        if (target != null && currentAlbum != null) {
+                            item { Text("Access expires after", fontWeight = FontWeight.SemiBold) }
+                            items(AlbumShareExpiry.entries) { option ->
+                                Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { expiry = option }.padding(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    RadioButton(selected = expiry == option, onClick = null, enabled = !busy,
+                                        modifier = Modifier.padding(end = 8.dp))
+                                    Text(option.label)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            when {
+                target != null && currentAlbum != null -> TextButton(enabled = !busy && currentAlbum.shareable, onClick = {
+                    runAction {
+                        model.shareGrindrAlbum(currentAlbum, target, expiry, account)
+                        selected = null
+                        notice = "Shared ${currentAlbum.title} with ${target.title}."
+                    }
+                }) { Text("Share album") }
+                creating -> TextButton(enabled = !busy && albumName.isNotBlank(), onClick = {
+                    runAction {
+                        model.createGrindrAlbum(albumName.trim(), account)
+                        creating = false; albumName = ""; notice = "Album created."
+                        albums = null; loadAlbums()
+                    }
+                }) { Text("Create") }
+                currentAlbum != null && photo != null -> TextButton(enabled = !busy, onClick = {
+                    runAction {
+                        model.addGrindrAlbumPhoto(photo, currentAlbum, account)
+                        selected = null; selectedPhoto = null; photos = null; notice = "Photo added."
+                        albums = null; loadAlbums()
+                    }
+                }) { Text("Add photo") }
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !busy, onClick = {
+                if (target == null && (creating || currentAlbum != null)) {
+                    creating = false; selected = null; selectedPhoto = null; photos = null; error = null
+                } else onClose()
+            }) { Text(if (target == null && (creating || currentAlbum != null)) "Back" else "Close") }
+        },
+    )
 }

@@ -1243,6 +1243,12 @@ fun ChatScreen(
         galleryAccount == model.grindrEmail && target.conversationId != null &&
         galleryConversation == target.conversationId && error == null
     ) messages.asReversed().filter { it.canAppearInPhotoGallery && it.image.isNotEmpty() } else emptyList()
+    val albumAccount = model.grindrEmail?.takeIf { target.source == Source.grindr && galleryAccount == it &&
+        target.conversationId != null && galleryConversation == target.conversationId && error == null }
+    var showAlbumShare by remember(target, albumAccount) { mutableStateOf(false) }
+    if (showAlbumShare && albumAccount != null) {
+        MyGrindrAlbumsDialog(model, albumAccount, target) { showAlbumShare = false }
+    }
     if (showChatPhotos) ChatPhotoGalleryDialog(photoMessages) { showChatPhotos = false }
     LaunchedEffect(model.sniffiesInboxGeneration) { showDrawer = false }
     val context = LocalContext.current
@@ -1459,6 +1465,9 @@ fun ChatScreen(
         ) {
             IconButton(onClick = { showDrawer = true }, enabled = !sending) {
                 Icon(PhotoGlyph, contentDescription = "Photos", tint = chatAccent, modifier = Modifier.size(24.dp))
+            }
+            if (albumAccount != null) {
+                TextButton(onClick = { showAlbumShare = true }, enabled = !sending) { Text("Albums", color = chatAccent) }
             }
             OutlinedTextField(
                 value = draft,

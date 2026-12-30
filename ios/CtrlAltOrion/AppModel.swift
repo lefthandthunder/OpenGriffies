@@ -906,6 +906,32 @@ final class AppModel: ObservableObject {
         await refreshRightNow()
     }
 
+    func ownGrindrAlbums(account: String) async throws -> [OwnedAlbum] {
+        try await grindr.ownedAlbums(account: account)
+    }
+
+    func ownGrindrAlbumPhotos(account: String) async throws -> [DrawerPhoto] {
+        try await grindr.drawerPhotos(albumAccount: account)
+    }
+
+    func createGrindrAlbum(_ name: String, account: String) async throws {
+        try await grindr.createOwnedAlbum(name, account: account)
+    }
+
+    func addGrindrAlbumPhoto(_ photo: DrawerPhoto, to album: OwnedAlbum, account: String) async throws {
+        guard photo.source == .grindr, let id = photo.grindrMediaId.flatMap({ Int64($0) }) else {
+            throw ApiError(status: 400, message: "Choose a photo from your Grindr drawer.")
+        }
+        try await grindr.addOwnedAlbumPhoto(id, to: album.id, account: account)
+    }
+
+    func shareGrindrAlbum(_ album: OwnedAlbum, in target: ChatTarget, expiry: AlbumShareExpiry, account: String) async throws {
+        guard album.shareable, target.source == .grindr, let recipient = Int64(target.userId) else {
+            throw ApiError(status: 400, message: "This album cannot be shared in this chat.")
+        }
+        try await grindr.shareOwnedAlbum(album.id, with: recipient, expiry: expiry, account: account)
+    }
+
     /// Refresh the list of albums other people shared with you.
     func loadAlbums() async throws {
         guard await grindr.signedIn else {

@@ -218,6 +218,14 @@ data class RightNowPost(
 data class RightNowMedia(val mediaId: Long, val thumbnailUrl: String)
 
 /** One album another profile shared with you (POST /v3/pressie-albums/feed). */
+data class OwnedAlbum(val id: Long, val name: String, val count: Int, val shareable: Boolean) {
+    val title: String get() = name.ifBlank { "Untitled album" }
+}
+
+enum class AlbumShareExpiry(val label: String) {
+    ONE_DAY("24 hours"), ONE_HOUR("1 hour"), TEN_MINUTES("10 minutes"), ONCE("View once"), INDEFINITE("No expiration"),
+}
+
 data class SharedAlbum(
     val albumId: Long,
     val name: String = "",

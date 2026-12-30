@@ -323,6 +323,11 @@ actor GrindrClient {
         guard result.status == 200, let data = JSON.object(result.data), data.str("sessionId") != nil else {
             throw ApiError(status: 401, message: "Grindr asked you to sign in again.")
         }
+        // Do not restore a session after sign-out or overwrite one that was renewed in parallel.
+        guard let active = session, active.email == current.email, active.profileId == current.profileId else {
+            throw ApiError.signIn(.grindr)
+        }
+        guard active.sessionId == current.sessionId else { return }
         try store(email: current.email, data: data, device: current.device)
     }
 
@@ -708,8 +713,13 @@ actor GrindrClient {
 
     /// Your Grindr photo drawer (GET /v4/chat/media/drawer), newest photos
     /// first. Like server.py's _load_grindr_drawer + _grindr_drawer_photos.
-    func drawerPhotos() async throws -> [DrawerPhoto] {
-        let result = try await call("GET", "/v4/chat/media/drawer")
+    func drawerPhotos(albumAccount: String? = nil) async throws -> [DrawerPhoto] {
+        let result: HTTPResult
+        if let albumAccount {
+            result = try await ownedAlbumCall("GET", "/v4/chat/media/drawer", account: albumAccount)
+        } else {
+            result = try await call("GET", "/v4/chat/media/drawer")
+        }
         guard result.status == 200 else { return [] }
         guard let root = try? JSONSerialization.jsonObject(with: result.data) else { return [] }
         var items: [JSONObject] = []
@@ -972,6 +982,47 @@ actor GrindrClient {
     }
 
     // MARK: Albums
+
+    // Keep each operation bound to the account that opened the album picker.
+    private func ownedAlbumCall(_ method: String, _ path: String, account: String, body: Any? = nil) async throws -> HTTPResult {
+        guard session?.email == account else { throw ApiError.signIn(.grindr) }
+        try await refreshIfNeeded()
+        try Task.checkCancellation()
+        guard let current = session, current.email == account else { throw ApiError.signIn(.grindr) }
+        let result = try await raw(method, path, body: body, device: current.device, sessionId: current.sessionId)
+        guard session?.email == account else { throw ApiError.signIn(.grindr) }
+        return try requireOK(result, [200, 201, 202, 204])
+    }
+
+    func ownedAlbums(account: String) async throws -> [OwnedAlbum] {
+        let result = try await ownedAlbumCall("GET", "/v1/albums", account: account)
+        guard let rows = JSON.object(result.data)?["albums"] as? [JSONObject] else {
+            throw ApiError(status: 502, message: "Grindr returned an unreadable album list.")
+        }
+        var seen = Set<Int64>()
+        return rows.compactMap { item in
+            guard let id = item.digits("albumId").flatMap({ Int64($0) }), id > 0, seen.insert(id).inserted else { return nil }
+            return OwnedAlbum(id: id, name: item.str("albumName") ?? "", count: item.objs("content").count,
+                              shareable: item["isShareable"] as? Bool == true)
+        }
+    }
+
+    func createOwnedAlbum(_ name: String, account: String) async throws {
+        guard !name.isEmpty, name.utf16.count <= 255 else { throw ApiError(status: 400, message: "Enter an album name of up to 255 characters.") }
+        _ = try await ownedAlbumCall("POST", "/v2/albums", account: account, body: ["albumName": name])
+    }
+
+    func addOwnedAlbumPhoto(_ mediaId: Int64, to albumId: Int64, account: String) async throws {
+        guard mediaId > 0, albumId > 0 else { throw ApiError(status: 400, message: "Invalid album or photo.") }
+        _ = try await ownedAlbumCall("POST", "/v1/albums/\(albumId)/content/chat/list-by-id?isFresh=false",
+                                     account: account, body: ["ids": [mediaId]])
+    }
+
+    func shareOwnedAlbum(_ albumId: Int64, with profileId: Int64, expiry: AlbumShareExpiry, account: String) async throws {
+        guard albumId > 0, profileId > 0 else { throw ApiError(status: 400, message: "Invalid album or recipient.") }
+        _ = try await ownedAlbumCall("POST", "/v4/albums/\(albumId)/shares", account: account,
+                                     body: ["profiles": [["profileId": profileId, "expirationType": expiry.rawValue] as JSONObject]])
+    }
 
     /// Albums other profiles shared with you (POST /v3/pressie-albums/feed).
     func sharedAlbums() async throws -> [SharedAlbum] {

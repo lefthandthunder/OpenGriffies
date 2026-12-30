@@ -240,6 +240,29 @@ struct RightNowMedia: Equatable {
 }
 
 /// One album another profile shared with you (POST /v3/pressie-albums/feed).
+struct OwnedAlbum: Identifiable {
+    let id: Int64
+    let name: String
+    let count: Int
+    let shareable: Bool
+    var title: String { name.isEmpty ? "Untitled album" : name }
+}
+
+enum AlbumShareExpiry: String, CaseIterable, Identifiable {
+    case day = "ONE_DAY", hour = "ONE_HOUR", tenMinutes = "TEN_MINUTES", once = "ONCE", indefinite = "INDEFINITE"
+    var id: Self { self }
+    var label: String {
+        switch self {
+        case .day: "24 hours"
+        case .hour: "1 hour"
+        case .tenMinutes: "10 minutes"
+        case .once: "View once"
+        case .indefinite: "No expiration"
+        }
+    }
+}
+
+
 struct SharedAlbum: Identifiable, Hashable {
     let albumId: Int64
     let name: String

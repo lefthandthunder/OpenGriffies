@@ -1152,6 +1152,25 @@ class AppModel(context: Context) {
     }
 
     /** Refresh the list of albums other people shared with you. */
+    suspend fun ownGrindrAlbums(account: String): List<OwnedAlbum> = grindr.ownedAlbums(account)
+
+    suspend fun ownGrindrAlbumPhotos(account: String): List<DrawerPhoto> = grindr.drawerPhotos(account)
+
+    suspend fun createGrindrAlbum(name: String, account: String) = grindr.createOwnedAlbum(name, account)
+
+    suspend fun addGrindrAlbumPhoto(photo: DrawerPhoto, album: OwnedAlbum, account: String) {
+        val id = photo.grindrMediaId?.toLongOrNull()?.takeIf { photo.source == Source.grindr }
+            ?: throw ApiError(400, "Choose a photo from your Grindr drawer.")
+        grindr.addOwnedAlbumPhoto(id, album.id, account)
+    }
+
+    suspend fun shareGrindrAlbum(album: OwnedAlbum, target: ChatTarget, expiry: AlbumShareExpiry, account: String) {
+        val recipient = target.userId.toLongOrNull()?.takeIf { album.shareable && target.source == Source.grindr }
+            ?: throw ApiError(400, "This album cannot be shared in this chat.")
+        grindr.shareOwnedAlbum(album.id, recipient, expiry, account)
+        refreshChats()
+    }
+
     suspend fun loadAlbums() {
         if (!grindr.signedIn) {
             sharedAlbums = emptyList()
