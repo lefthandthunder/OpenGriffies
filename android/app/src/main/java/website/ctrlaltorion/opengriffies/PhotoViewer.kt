@@ -78,7 +78,7 @@ import kotlinx.coroutines.launch
 
 /** Full-screen photo viewer with pinch zoom, double-tap zoom and Close. */
 @Composable
-fun PhotoViewerDialog(urls: List<String>, onClose: () -> Unit) {
+fun PhotoViewerDialog(urls: List<String>, respectsPrivacy: Boolean = false, onClose: () -> Unit) {
     var scale by remember { mutableStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     val state = rememberTransformableState { zoom, pan, _ ->
@@ -88,7 +88,9 @@ fun PhotoViewerDialog(urls: List<String>, onClose: () -> Unit) {
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            AsyncImage(
+            if (respectsPrivacy && PrivacyState.on) {
+                RemoteImage(urls, modifier = Modifier.fillMaxSize(), fill = false)
+            } else AsyncImage(
                 model = urls.firstOrNull(),
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
@@ -111,6 +113,38 @@ fun PhotoViewerDialog(urls: List<String>, onClose: () -> Unit) {
             }
         }
     }
+}
+
+/** An in-memory gallery of regular photos from the currently loaded chat. */
+@Composable
+fun ChatPhotoGalleryDialog(photos: List<Message>, onClose: () -> Unit) {
+    var selectedId by remember { mutableStateOf<String?>(null) }
+    val selected = photos.firstOrNull { it.id == selectedId }
+    LaunchedEffect(photos, selectedId) {
+        if (selected == null) selectedId = null
+    }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(CB.background).padding(12.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Chat photos", color = CB.text, fontWeight = FontWeight.Bold)
+                IconButton(onClick = onClose) {
+                    Icon(Icons.Default.Close, contentDescription = "Close chat photos", tint = CB.text)
+                }
+            }
+            if (photos.isEmpty()) Text("No chat photos available.", color = CB.muted)
+            LazyVerticalGrid(columns = GridCells.Adaptive(96.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                itemsIndexed(photos, key = { _, photo -> photo.id }) { index, photo ->
+                    RemoteImage(
+                        photo.image,
+                        modifier = Modifier.aspectRatio(1f).background(CB.card)
+                            .semantics { contentDescription = "Chat photo ${index + 1}" },
+                        onTap = { selectedId = photo.id },
+                    )
+                }
+            }
+        }
+    }
+    if (selected != null) PhotoViewerDialog(selected.image, respectsPrivacy = true) { selectedId = null }
 }
 
 /** The Photo drawer: saved chat photos from Sniffies and Grindr, plus a New photo button. */
@@ -297,6 +331,14 @@ private fun PhotoCropDialog(
                     modifier = Modifier.weight(1f),
                 ) { Text("Rotate") }
             }
+            OutlinedButton(
+                onClick = {
+                    steps = emptyList()
+                    crop = ImagePrep.CropBox(0f, 0f, 1f, 1f)
+                },
+                enabled = !busy && (steps.isNotEmpty() || !crop.untouched),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Reset edits") }
             if (takenOnGrindrAvailable) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     Column(Modifier.weight(1f)) {

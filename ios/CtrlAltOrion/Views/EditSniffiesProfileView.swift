@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// Edit your own Sniffies profile: photos, About me, and every extended field.
@@ -20,7 +21,8 @@ struct EditSniffiesProfileView: View {
     @State private var photoBusy = false
     @State private var error: String?
     @State private var savedNote: String?
-    @State private var showPhotoPicker = false
+    @State private var pickedPhotos: [PhotosPickerItem] = []
+    @State private var photoUpload: Task<Void, Never>?
     @State private var deleting: OwnPhoto?
 
     private var changedKeys: [String] {
@@ -92,12 +94,11 @@ struct EditSniffiesProfileView: View {
                 if let photo = deleting { Task { await photoAction { try await client.deletePhoto(photo.path) } } }
             }
         }
-        .sheet(isPresented: $showPhotoPicker) {
-            PhotoPicker { data in
-                Task { await addPhoto(data) }
-            }
-            .ignoresSafeArea()
+        .onChange(of: model.sniffiesInboxGeneration) { _, _ in
+            photoUpload?.cancel()
+            pickedPhotos = []
         }
+        .onDisappear { photoUpload?.cancel() }
         .task { await load() }
     }
 
@@ -141,10 +142,7 @@ struct EditSniffiesProfileView: View {
                                 }
                         }
                     }
-                    Button {
-                        error = nil
-                        showPhotoPicker = true
-                    } label: {
+                    PhotosPicker(selection: $pickedPhotos, maxSelectionCount: 6, selectionBehavior: .ordered, matching: .images) {
                         ZStack {
                             RoundedRectangle(cornerRadius: 12).fill(Color.cbBackground)
                             RoundedRectangle(cornerRadius: 12).stroke(Color.cbLine, style: StrokeStyle(lineWidth: 1, dash: [5]))
@@ -154,8 +152,25 @@ struct EditSniffiesProfileView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(photoBusy)
+                    .accessibilityLabel("Choose profile photos")
                 }
                 .padding(.vertical, 4)
+            }
+            if !pickedPhotos.isEmpty {
+                HStack {
+                    Text("Selected: \(pickedPhotos.count)")
+                    Spacer()
+                    Button("Clear", role: .cancel) { pickedPhotos = [] }
+                        .buttonStyle(.borderless)
+                    Button("Add to profile") {
+                        guard photoUpload == nil else { return }
+                        let items = pickedPhotos
+                        let generation = model.sniffiesInboxGeneration
+                        photoUpload = Task { await addPhotos(items, generation: generation) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .disabled(photoBusy || photoUpload != nil)
             }
         } header: {
             Text("Photos")
@@ -164,9 +179,48 @@ struct EditSniffiesProfileView: View {
         }
     }
 
-    private func addPhoto(_ data: Data) async {
-        await photoAction {
-            try await client.addProfilePhoto(jpeg: ImagePrep.jpeg(data), thumbnail: ImagePrep.thumbnail(data))
+    private func addPhotos(_ items: [PhotosPickerItem], generation: UInt64) async {
+        defer { photoUpload = nil }
+        guard !Task.isCancelled, !photoBusy, !items.isEmpty,
+              model.sniffiesInboxGeneration == generation,
+              model.sendableSniffiesAccounts().contains(where: { $0.key == accountKey }),
+              let selectedClient = model.sniffiesClient(forKey: accountKey) else { return }
+        photoBusy = true
+        error = nil
+        pickedPhotos = []
+        defer { photoBusy = false }
+        var added = 0
+        var failure: String?
+        for item in items {
+            do {
+                guard let data = try await item.loadTransferable(type: Data.self), !data.isEmpty else {
+                    throw ApiError(status: 400, message: "That photo couldn't be read.")
+                }
+                try Task.checkCancellation()
+                let prepared = try await Task.detached(priority: .userInitiated) {
+                    (try ImagePrep.jpeg(data), try ImagePrep.thumbnail(data))
+                }.value
+                guard !Task.isCancelled, model.sniffiesInboxGeneration == generation else { return }
+                try await selectedClient.addProfilePhoto(jpeg: prepared.0, thumbnail: prepared.1)
+                added += 1
+            } catch is CancellationError {
+                return
+            } catch {
+                failure = error.localizedDescription
+                break
+            }
+        }
+        guard !Task.isCancelled, model.sniffiesInboxGeneration == generation else { return }
+        do {
+            let fresh = try await selectedClient.myProfile()
+            guard !Task.isCancelled, model.sniffiesInboxGeneration == generation else { return }
+            photos = fresh.photos
+            original?.photos = fresh.photos
+            if let failure { error = "Added \(added) of \(items.count). Check your profile before retrying. \(failure)" }
+        } catch is CancellationError {
+            return
+        } catch {
+            self.error = "Confirmed \(added) of \(items.count) uploads. Could not refresh your profile."
         }
     }
 

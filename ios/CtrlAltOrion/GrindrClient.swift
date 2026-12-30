@@ -546,7 +546,8 @@ actor GrindrClient {
                 text: text?.isEmpty == true ? nil : text,
                 image: image,
                 mine: !sender.isEmpty && sender == me,
-                at: Dates.parse(raw["timestamp"])
+                at: Dates.parse(raw["timestamp"]),
+                canAppearInPhotoGallery: kind == "Image" && !unsent && !image.isEmpty
             ))
         }
         messages.sort { ($0.at ?? .distantPast) < ($1.at ?? .distantPast) }

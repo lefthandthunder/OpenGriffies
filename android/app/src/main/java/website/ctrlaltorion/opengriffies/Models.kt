@@ -98,6 +98,8 @@ data class Message(
     val image: List<String> = emptyList(),
     val mine: Boolean = false,
     val at: Long? = null,
+    // Opt in only when the server identifies a regular, non-expiring photo.
+    val canAppearInPhotoGallery: Boolean = false,
 )
 
 data class Thread(val messages: List<Message>, val theirReadId: String? = null)

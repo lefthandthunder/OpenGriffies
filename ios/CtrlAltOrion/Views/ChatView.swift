@@ -16,6 +16,15 @@ struct ChatView: View {
     @State private var loaded = false
     @State private var showPhotoDrawer = false
     @State private var viewerPhoto: PhotoView?
+    @State private var showChatPhotos = false
+    @State private var galleryAccount: String?
+    @State private var galleryConversation: String?
+
+    private var galleryPhotos: [Message] {
+        guard target.source == .grindr, let account = model.grindrEmail, galleryAccount == account,
+              let conversation = target.conversationId, galleryConversation == conversation, error == nil else { return [] }
+        return messages.reversed().filter { $0.canAppearInPhotoGallery && !$0.image.isEmpty }
+    }
     /// Height of the on-screen keyboard, measured from the bottom of the screen.
     @State private var keyboardHeight: CGFloat = 0
 
@@ -192,6 +201,11 @@ struct ChatView: View {
                 .accessibilityLabel("Open profile")
             }
             ToolbarItem(placement: .primaryAction) {
+                if !galleryPhotos.isEmpty {
+                    Button { showChatPhotos = true } label: {
+                        Label("Chat photos", systemImage: "photo.on.rectangle")
+                    }
+                }
                 if individualAIEnabled {
                     individualAIToggle
                 } else {
@@ -213,6 +227,14 @@ struct ChatView: View {
             )
         }
         .fullScreenCover(item: $viewerPhoto) { PhotoViewer(photo: $0) }
+        .sheet(isPresented: $showChatPhotos) {
+            ChatPhotoGallery(photos: galleryPhotos)
+        }
+        .onChange(of: model.grindrEmail) { _, _ in
+            galleryAccount = nil
+            galleryConversation = nil
+            showChatPhotos = false
+        }
         .task(id: target) {
             // Poll every 6 seconds while the chat is open, like the desktop app.
             while !Task.isCancelled {
@@ -257,9 +279,15 @@ struct ChatView: View {
     }
 
     private func load() async {
+        let requested = target
+        let account = model.grindrEmail
         do {
-            let thread = try await model.thread(target)
+            let thread = try await model.thread(requested)
+            guard !Task.isCancelled, requested == target,
+                  requested.source != .grindr || account == model.grindrEmail else { return }
             messages = thread.messages
+            galleryAccount = requested.source == .grindr ? account : nil
+            galleryConversation = requested.conversationId
             theirReadId = thread.theirReadId
             error = nil
             if let lastIncoming = thread.messages.last(where: { !$0.mine }) {
@@ -267,6 +295,10 @@ struct ChatView: View {
                 await model.awayRespond(target: target, messages: thread.messages)
             }
         } catch {
+            guard !Task.isCancelled, requested == target,
+                  requested.source != .grindr || account == model.grindrEmail else { return }
+            galleryAccount = nil
+            galleryConversation = nil
             self.error = error.localizedDescription
         }
         loaded = true

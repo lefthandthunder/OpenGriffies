@@ -1236,27 +1236,45 @@ fun ChatScreen(
     var sendError by remember { mutableStateOf<String?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var showDrawer by remember { mutableStateOf(false) }
+    var showChatPhotos by remember(target, model.grindrEmail) { mutableStateOf(false) }
+    var galleryAccount by remember { mutableStateOf<String?>(null) }
+    var galleryConversation by remember { mutableStateOf<String?>(null) }
+    val photoMessages = if (target.source == Source.grindr && model.grindrEmail != null &&
+        galleryAccount == model.grindrEmail && target.conversationId != null &&
+        galleryConversation == target.conversationId && error == null
+    ) messages.asReversed().filter { it.canAppearInPhotoGallery && it.image.isNotEmpty() } else emptyList()
+    if (showChatPhotos) ChatPhotoGalleryDialog(photoMessages) { showChatPhotos = false }
     LaunchedEffect(model.sniffiesInboxGeneration) { showDrawer = false }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
     suspend fun load() {
-        val convoId = target.conversationId
+        val requested = target
+        val account = model.grindrEmail
+        val convoId = requested.conversationId
         if (convoId == null) {
             loaded = true
             return
         }
         try {
-            val thread = model.thread(target)
+            val thread = model.thread(requested)
+            if (requested != target || (requested.source == Source.grindr && account != model.grindrEmail)) return
             messages = thread.messages
+            galleryAccount = if (requested.source == Source.grindr) account else null
+            galleryConversation = convoId
             theirReadId = thread.theirReadId
             error = null
             thread.messages.lastOrNull { !it.mine }?.let { incoming ->
                 model.markRead(target, incoming)
                 model.awayRespond(target, thread.messages)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
+            if (requested != target || (requested.source == Source.grindr && account != model.grindrEmail)) return
+            galleryAccount = null
+            galleryConversation = null
             error = e.message ?: "Could not load the chat."
         }
         loaded = true
@@ -1357,6 +1375,9 @@ fun ChatScreen(
                 }
             },
             actions = {
+                if (photoMessages.isNotEmpty()) {
+                    TextButton(onClick = { showChatPhotos = true }) { Text("Photos") }
+                }
                 Box(Modifier.padding(end = 12.dp)) {
                     if (model.individualAIEnabled) {
                         IndividualAIToggle(model, target.conversationId)

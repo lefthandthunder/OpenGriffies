@@ -571,6 +571,7 @@ class GrindrClient(session: GrindrSession?, private val persist: (GrindrSession?
                     image = image,
                     mine = sender.isNotEmpty() && sender == me,
                     at = Dates.parse(raw.raw("timestamp"))?.time,
+                    canAppearInPhotoGallery = kind == "Image" && !unsent && image.isNotEmpty(),
                 ),
             )
         }

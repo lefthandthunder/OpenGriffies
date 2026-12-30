@@ -53,7 +53,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -111,12 +115,64 @@ fun EditProfileScreen(model: AppModel, accountKey: String? = null, onBack: () ->
         photoBusy = false
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) {
-            scope.launch {
-                photoAction {
-                    client.addProfilePhoto(ImagePrep.jpeg(context, uri, maxSide = 2048, quality = 85), ImagePrep.thumbnail(context, uri))
+    var pickedPhotos by remember(accountKey, model.sniffiesInboxGeneration) { mutableStateOf<List<Uri>>(emptyList()) }
+    var pickerGeneration by remember(accountKey) { mutableStateOf<Long?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        if (pickerGeneration == model.sniffiesInboxGeneration && uris.isNotEmpty()) {
+            if (uris.size > 6) {
+                error = "Choose at most six photos at a time."
+            } else {
+                error = null
+                pickedPhotos = uris.distinct()
+            }
+        }
+        pickerGeneration = null
+    }
+
+    fun addPickedPhotos() {
+        if (photoBusy || pickedPhotos.isEmpty()) return
+        val generation = model.sniffiesInboxGeneration
+        val items = pickedPhotos
+        val effectiveAccount = accountKey ?: model.primarySniffiesKey
+        if (model.sendableSniffiesAccounts().none { it.key == effectiveAccount }) return
+        val selectedClient = model.sniffiesClientForKey(effectiveAccount) ?: return
+        pickedPhotos = emptyList()
+        photoBusy = true
+        error = null
+        scope.launch {
+            var added = 0
+            var failure: String? = null
+            try {
+                for (uri in items) {
+                    try {
+                        val (jpeg, thumbnail) = withContext(Dispatchers.IO) {
+                            ImagePrep.jpeg(context, uri, maxSide = 2048, quality = 85) to ImagePrep.thumbnail(context, uri)
+                        }
+                        ensureActive()
+                        if (generation != model.sniffiesInboxGeneration) return@launch
+                        selectedClient.addProfilePhoto(jpeg, thumbnail)
+                        added++
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failure = e.message ?: "Could not add that photo."
+                        break
+                    }
                 }
+                if (generation != model.sniffiesInboxGeneration) return@launch
+                val fresh = selectedClient.myProfile()
+                if (generation != model.sniffiesInboxGeneration) return@launch
+                photos = fresh.photos
+                original = original?.copy(photos = fresh.photos)
+                if (failure != null) error = "Added $added of ${items.size}. Check your profile before retrying. $failure"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (generation == model.sniffiesInboxGeneration) {
+                    error = "Confirmed $added of ${items.size} uploads. Could not refresh your profile."
+                }
+            } finally {
+                photoBusy = false
             }
         }
     }
@@ -173,7 +229,10 @@ fun EditProfileScreen(model: AppModel, accountKey: String? = null, onBack: () ->
                                 .size(96.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(CB.background)
-                                .clickable(enabled = !photoBusy) { picker.launch("image/*") },
+                                .clickable(enabled = !photoBusy, onClickLabel = "Choose profile photos") {
+                                    pickerGeneration = model.sniffiesInboxGeneration
+                                    picker.launch("image/*")
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(if (photoBusy) "…" else "＋", color = CB.blue, fontSize = 28.sp)
@@ -208,6 +267,13 @@ fun EditProfileScreen(model: AppModel, accountKey: String? = null, onBack: () ->
                                     }
                                 }
                             }
+                        }
+                    }
+                    if (pickedPhotos.isNotEmpty()) {
+                        Text("Selected: ${pickedPhotos.size}", color = CB.text)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { pickedPhotos = emptyList() }, enabled = !photoBusy) { Text("Clear") }
+                            Button(onClick = ::addPickedPhotos, enabled = !photoBusy) { Text("Add to profile") }
                         }
                     }
                     Text("Tap a photo to make it your main one or remove it. New photos may show \"In review\" until Sniffies approves them.", color = CB.muted, fontSize = 12.sp)

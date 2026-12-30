@@ -217,6 +217,11 @@ private fun RightNowDialog(model: AppModel, onClose: () -> Unit) {
 @Composable
 fun AlbumsScreen(model: AppModel, onBack: () -> Unit, onOpen: (SharedAlbum) -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
+    var search by remember { mutableStateOf("") }
+    val query = search.trim()
+    val matching = model.sharedAlbums.filter {
+        query.isEmpty() || it.name.contains(query, ignoreCase = true) || it.ownerName.contains(query, ignoreCase = true)
+    }
     LaunchedEffect(Unit) {
         error = null
         runCatching { model.loadAlbums() }.onFailure { error = it.message ?: "Could not load albums." }
@@ -244,6 +249,12 @@ fun AlbumsScreen(model: AppModel, onBack: () -> Unit, onOpen: (SharedAlbum) -> U
             }
             return@Column
         }
+        OutlinedTextField(
+            value = search, onValueChange = { search = it },
+            label = { Text("Album or sender") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+        )
+        if (matching.isEmpty()) Text("No matching albums.", color = CB.muted, modifier = Modifier.padding(14.dp))
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 140.dp),
             modifier = Modifier.fillMaxSize(),
@@ -251,7 +262,7 @@ fun AlbumsScreen(model: AppModel, onBack: () -> Unit, onOpen: (SharedAlbum) -> U
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(14.dp),
         ) {
-            items(model.sharedAlbums, key = { it.albumId }) { album ->
+            items(matching, key = { it.albumId }) { album ->
                 Column(
                     Modifier
                         .clip(RoundedCornerShape(12.dp))
@@ -348,7 +359,6 @@ fun AlbumScreen(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
             )
         }
-        val urls = detail.content.map { it.url }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 110.dp),
             modifier = Modifier.fillMaxSize(),
@@ -359,7 +369,7 @@ fun AlbumScreen(
             items(detail.content, key = { it.contentId }) { slide ->
                 Box(
                     Modifier.aspectRatio(1f).clip(RoundedCornerShape(2.dp)).background(CB.card)
-                        .clickable { onOpenPhoto(urls) },
+                        .clickable(enabled = !detail.locked && !slide.isVideo) { onOpenPhoto(listOf(slide.url)) },
                 ) {
                     RemoteImage(
                         listOf(slide.thumbUrl),

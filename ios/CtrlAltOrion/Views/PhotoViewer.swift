@@ -9,6 +9,7 @@ struct PhotoView: Identifiable, Hashable {
 /// Full-screen photo viewer with pinch zoom, double-tap zoom, pan, and Close.
 struct PhotoViewer: View {
     let photo: PhotoView
+    var respectsPrivacy = false
     @Environment(\.dismiss) private var dismiss
     @State private var scale: CGFloat = 1
     @State private var offset: CGSize = .zero
@@ -19,7 +20,7 @@ struct PhotoViewer: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            RemoteImage(urls: photo.urls, fill: false, privacy: false)
+            RemoteImage(urls: photo.urls, fill: false, privacy: respectsPrivacy)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .scaleEffect(scale)
                 .offset(offset)
@@ -94,6 +95,50 @@ struct PhotoViewer: View {
                 scale = 2.5
                 baseScale = 2.5
                 baseOffset = .zero
+            }
+        }
+    }
+}
+
+/// An in-memory gallery of regular photos from the currently loaded chat.
+struct ChatPhotoGallery: View {
+    let photos: [Message]
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected: Message.ID?
+    @State private var showingPhoto = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if photos.isEmpty {
+                    Text("No chat photos available.").foregroundStyle(Color.cbMuted).padding()
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 4)], spacing: 4) {
+                    ForEach(Array(photos.enumerated()), id: \.element.id) { index, photo in
+                        Color.cbCard.aspectRatio(1, contentMode: .fit)
+                            .overlay {
+                                RemoteImage(urls: photo.image, onTap: {
+                                    selected = photo.id
+                                    showingPhoto = true
+                                }, openActionLabel: Text("Chat photo \(index + 1)"))
+                            }
+                            .clipped()
+                    }
+                }
+                .padding(8)
+            }
+            .background(Color.cbBackground)
+            .navigationTitle("Chat photos")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            .fullScreenCover(isPresented: $showingPhoto, onDismiss: { selected = nil }) {
+                if let selected, let photo = photos.first(where: { $0.id == selected }) {
+                    PhotoViewer(photo: PhotoView(urls: photo.image), respectsPrivacy: true)
+                        .id(photo.id)
+                }
+            }
+            .onChange(of: photos) { _, updated in
+                if let selected, !updated.contains(where: { $0.id == selected }) { showingPhoto = false }
             }
         }
     }
@@ -316,6 +361,13 @@ struct PhotoCropView: View {
                 .buttonStyle(.bordered)
                 .disabled(sending || source == nil)
             }
+            Button("Reset edits", systemImage: "arrow.uturn.backward") {
+                steps.removeAll()
+                crop = .full
+                dragStart = nil
+                shown = source
+            }
+            .disabled(sending || (steps.isEmpty && crop.untouched))
             if takenOnGrindrAvailable {
                 Toggle(isOn: $stamp) {
                     VStack(alignment: .leading, spacing: 2) {

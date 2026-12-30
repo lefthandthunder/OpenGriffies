@@ -462,6 +462,8 @@ struct Message: Identifiable, Hashable {
     var image: [URL]
     var mine: Bool
     var at: Date?
+    /// Opt in only when the server identifies a regular, non-expiring photo.
+    var canAppearInPhotoGallery = false
 }
 
 /// Where a chat screen points. A new chat has no conversation id yet.

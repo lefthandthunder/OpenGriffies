@@ -202,6 +202,15 @@ struct RightNowComposerView: View {
 struct AlbumsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var error: String?
+    @State private var search = ""
+
+    private var matchingAlbums: [SharedAlbum] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return model.sharedAlbums }
+        return model.sharedAlbums.filter {
+            $0.name.localizedStandardContains(query) || $0.ownerName.localizedStandardContains(query)
+        }
+    }
 
     private let columns = [GridItem(.adaptive(minimum: 140), spacing: 10)]
 
@@ -220,7 +229,7 @@ struct AlbumsView: View {
                         .padding(.top, 30)
                 } else {
                     LazyVGrid(columns: columns, spacing: 10) {
-                        ForEach(model.sharedAlbums) { album in
+                        ForEach(matchingAlbums) { album in
                             NavigationLink {
                                 AlbumView(item: album)
                             } label: {
@@ -229,6 +238,9 @@ struct AlbumsView: View {
                             .buttonStyle(.plain)
                         }
                     }
+                    if matchingAlbums.isEmpty {
+                        Text("No matching albums.").foregroundStyle(Color.cbMuted)
+                    }
                 }
             }
             .padding(14)
@@ -236,6 +248,8 @@ struct AlbumsView: View {
         .background(Color.cbBackground)
         .navigationTitle("Albums shared with you")
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, prompt: "Album or sender")
+        .refreshable { await load() }
         .task { await load() }
     }
 
@@ -323,6 +337,7 @@ struct AlbumView: View {
                         LazyVGrid(columns: columns, spacing: 2) {
                             ForEach(album.content) { slide in
                                 Button {
+                                    guard !album.locked, !slide.isVideo else { return }
                                     viewing = PhotoView(urls: [slide.url])
                                 } label: {
                                     ZStack {
@@ -341,6 +356,7 @@ struct AlbumView: View {
                                     }
                                 }
                                 .buttonStyle(.plain)
+                                .disabled(album.locked || slide.isVideo)
                             }
                         }
                     }
