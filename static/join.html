@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Join chillboyzclub</title>
+<link rel="icon" type="image/png" href="/logo.png" />
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #101114; --panel: #16181C; --card: #1B1D22; --line: #2A2D34;
+    --text: #F2F0EA; --muted: #A3A6AE; --accent: #C6F26B; --ink: #101114;
+    --danger: #FF8A8A;
+    --display: "Bricolage Grotesque", "Inter", ui-sans-serif, system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font: 16px/1.5 "Inter", ui-sans-serif, system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; padding: 48px 16px; }
+  a { color: var(--accent); }
+  .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--text); margin-bottom: 32px; }
+  .brand svg { width: 44px; height: 44px; color: var(--accent); }
+  .brand span { font-family: var(--display); font-weight: 800; font-size: 26px; letter-spacing: -0.03em; }
+  .box { width: min(440px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 24px; padding: 28px; }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 5px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; margin-bottom: 24px; }
+  .tabs button { min-height: 44px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font: 600 15px inherit; font-family: inherit; cursor: pointer; }
+  .tabs button[aria-selected="true"] { background: var(--accent); color: var(--ink); }
+  h1 { font-family: var(--display); font-size: 28px; letter-spacing: -0.03em; margin: 0 0 6px; }
+  .lead { margin: 0 0 22px; color: var(--muted); font-size: 15px; }
+  form { display: flex; flex-direction: column; gap: 16px; }
+  label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; }
+  input { min-height: 48px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: 16px inherit; font-family: inherit; }
+  input:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  .hint { margin: -8px 0 0; color: var(--muted); font-size: 13px; font-weight: 400; }
+  .check { flex-direction: row; align-items: flex-start; gap: 10px; font-weight: 400; color: var(--muted); }
+  .check input { min-height: 0; width: 18px; height: 18px; margin-top: 2px; accent-color: var(--accent); }
+  .primary { min-height: 52px; border: 0; border-radius: 16px; background: var(--accent); color: var(--ink); font: 700 17px inherit; font-family: inherit; cursor: pointer; }
+  .primary:disabled { opacity: 0.55; cursor: progress; }
+  .linkish { align-self: flex-start; background: none; border: 0; padding: 6px 0; color: var(--accent); font: 600 14px inherit; font-family: inherit; cursor: pointer; text-decoration: underline; }
+  .msg { margin: 0; min-height: 1.4em; font-size: 14px; color: var(--danger); }
+  .msg.ok { color: var(--accent); }
+  .notice { padding: 16px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+  .back { margin-top: 20px; font-size: 14px; color: var(--muted); }
+</style>
+</head>
+<body>
+<a class="brand" href="/welcome">
+  <svg viewBox="0 0 512 512" aria-hidden="true">
+    <rect width="512" height="512" rx="112" fill="#0b0b0b"></rect>
+    <g transform="translate(56 56) scale(2)">
+      <path d="M100 190 C70 144 44 118 44 84 A56 56 0 0 1 156 84 C156 118 130 144 100 190 Z" fill="currentColor"></path>
+      <g fill="none" stroke="#0b0b0b" stroke-linecap="round">
+        <path d="M70 98 Q98 94 128 60" stroke-width="10"></path>
+        <path d="M80 116 Q106 110 130 86" stroke-width="9"></path>
+        <path d="M92 132 Q112 126 128 110" stroke-width="8"></path>
+      </g>
+    </g>
+  </svg>
+  <span>chillboyzclub</span>
+</a>
+
+<main class="box">
+  <div class="notice" id="notSetUp" hidden>Member accounts aren't switched on yet, so you can go straight to the app. <a href="/">Open the app</a></div>
+
+  <div id="accountUi">
+    <div class="tabs" role="tablist" aria-label="Account">
+      <button type="button" role="tab" id="tabJoin" aria-selected="true" aria-controls="joinPanel">Create account</button>
+      <button type="button" role="tab" id="tabSignin" aria-selected="false" aria-controls="signinPanel">Sign in</button>
+    </div>
+
+    <section id="joinPanel" role="tabpanel" aria-labelledby="tabJoin">
+      <h1>Create your account</h1>
+      <p class="lead">You'll connect Sniffies or Grindr right after this.</p>
+      <form id="joinForm" novalidate>
+        <label>Email <input id="joinEmail" type="email" autocomplete="email" required></label>
+        <label>Password <input id="joinPassword" type="password" autocomplete="new-password" minlength="10" required></label>
+        <label>Confirm password <input id="joinPassword2" type="password" autocomplete="new-password" minlength="10" required></label>
+        <p class="hint">At least 10 characters, including a lowercase letter and a number. Re-enter to confirm.</p>
+        <label class="check"><input id="joinAgree" type="checkbox" required> <span>I've read <a href="/welcome#know">Things to know</a>, including that chillboyzclub is unofficial and accounts on other apps can be banned.</span></label>
+        <p class="msg" id="joinMsg" role="alert"></p>
+        <button class="primary" type="submit">Create account</button>
+      </form>
+    </section>
+
+    <section id="confirmPanel" hidden>
+      <h1>Check your email</h1>
+      <p class="lead" id="confirmLead">We sent a code to your email.</p>
+      <form id="confirmForm" novalidate>
+        <label>Code <input id="confirmCode" inputmode="numeric" autocomplete="one-time-code" required></label>
+        <p class="msg" id="confirmMsg" role="alert"></p>
+        <button class="primary" type="submit">Confirm</button>
+        <button class="linkish" id="resend" type="button">Send a new code</button>
+      </form>
+    </section>
+
+    <section id="signinPanel" role="tabpanel" aria-labelledby="tabSignin" hidden>
+      <h1>Welcome back</h1>
+      <p class="lead">Sign in to your chillboyzclub account.</p>
+      <form id="signinForm" novalidate>
+        <label>Email <input id="signinEmail" type="email" autocomplete="email" required></label>
+        <label>Password <input id="signinPassword" type="password" autocomplete="current-password" required></label>
+        <p class="msg" id="signinMsg" role="alert"></p>
+        <button class="primary" type="submit">Sign in</button>
+      </form>
+    </section>
+
+    <section id="donePanel" hidden>
+      <h1>You're in</h1>
+      <p class="lead" id="doneLead">Your chillboyzclub account is ready.</p>
+      <a class="primary" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="https://github.com/mitchellorion/Griffies-Mashapp/releases/latest" target="_blank" rel="noopener">Download the app</a>
+      <p class="hint" style="margin:14px 0 0">Open the app and sign in with this same email and password, then connect Sniffies or Grindr.</p>
+      <button class="linkish" id="doneSignOut" type="button" style="margin-top:12px">Sign out</button>
+    </section>
+  </div>
+</main>
+<p class="back"><a href="/welcome">Back to what chillboyzclub does</a></p>
+
+<script>
+  // Follow the accent picked in the app's Settings.
+  try {
+    const hex = localStorage.getItem("cbc-accent-v1");
+    if (/^#[0-9a-f]{6}$/i.test(hex || "")) document.documentElement.style.setProperty("--accent", hex);
+  } catch (err) {}
+
+  const $ = (id) => document.getElementById(id);
+  let pending = { email: "", password: "" };
+
+  function show(panel) {
+    for (const id of ["joinPanel", "confirmPanel", "signinPanel", "donePanel"]) $(id).hidden = id !== panel;
+    document.querySelector(".tabs").hidden = panel === "donePanel";
+    $("tabJoin").setAttribute("aria-selected", String(panel !== "signinPanel"));
+    $("tabSignin").setAttribute("aria-selected", String(panel === "signinPanel"));
+  }
+  $("tabJoin").addEventListener("click", () => show(pending.email && !pending.done ? "confirmPanel" : "joinPanel"));
+  $("tabSignin").addEventListener("click", () => show("signinPanel"));
+  if (new URLSearchParams(location.search).has("signin") || location.hash === "#signin") show("signinPanel");
+
+  // On the public site the member-account API lives on its own AWS host;
+  // when this page is served by server.py it stays same-origin.
+  const API_BASE = /(^|\.)chillboyzclub\.website$/i.test(location.hostname)
+    ? "https://api.chillboyzclub.website"
+    : "";
+
+  async function post(path, body) {
+    const res = await fetch(API_BASE + path, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Something went wrong. Try again.");
+    return data;
+  }
+  async function run(form, msgEl, fn) {
+    const btn = form.querySelector("button[type=submit]");
+    btn.disabled = true;
+    msgEl.className = "msg";
+    msgEl.textContent = "";
+    try { await fn(); }
+    catch (err) { msgEl.textContent = err.message; }
+    finally { btn.disabled = false; }
+  }
+  function toConfirm(data) {
+    pending.email = data.email;
+    $("confirmLead").textContent = "We sent a code to " + (data.sentTo || data.email) + ". Enter it below.";
+    show("confirmPanel");
+    $("confirmCode").focus();
+  }
+  // Signed in: the desktop app (served by server.py) opens the grid; the public site shows a done screen.
+  function finish(email) {
+    if (!API_BASE) { location.replace("/#profiles"); return; }
+    pending.done = true;
+    $("doneLead").textContent = "Signed in as " + (email || "your account") + ".";
+    show("donePanel");
+  }
+  async function signInAndGo(email, password) {
+    const data = await post("/api/club/signin", { email, password });
+    if (data.next === "confirm") { pending.password = password; toConfirm(data); return; }
+    finish(data.email || email);
+  }
+
+  $("joinForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    run($("joinForm"), $("joinMsg"), async () => {
+      if (!$("joinAgree").checked) throw new Error("Tick the box to confirm you've read Things to know.");
+      const email = $("joinEmail").value.trim();
+      const password = $("joinPassword").value;
+      if ($("joinPassword2").value !== password) throw new Error("Passwords don't match.");
+      const data = await post("/api/club/signup", { email, password });
+      pending.password = password;
+      toConfirm(data);
+    });
+  });
+  $("confirmForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    run($("confirmForm"), $("confirmMsg"), async () => {
+      await post("/api/club/confirm", { email: pending.email, code: $("confirmCode").value });
+      pending.done = true;
+      if (pending.password) { await signInAndGo(pending.email, pending.password); return; }
+      $("signinEmail").value = pending.email;
+      show("signinPanel");
+      $("signinMsg").className = "msg ok";
+      $("signinMsg").textContent = "Email confirmed. Sign in to continue.";
+    });
+  });
+  $("resend").addEventListener("click", async () => {
+    $("confirmMsg").className = "msg";
+    try {
+      await post("/api/club/resend", { email: pending.email });
+      $("confirmMsg").className = "msg ok";
+      $("confirmMsg").textContent = "New code sent.";
+    } catch (err) { $("confirmMsg").textContent = err.message; }
+  });
+  $("signinForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    run($("signinForm"), $("signinMsg"), () => signInAndGo($("signinEmail").value.trim(), $("signinPassword").value));
+  });
+
+  $("doneSignOut").addEventListener("click", async () => {
+    await fetch(API_BASE + "/api/club/signout", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
+    pending = { email: "", password: "" };
+    show("signinPanel");
+  });
+
+  fetch(API_BASE + "/api/club", { credentials: "include" }).then((r) => r.json()).then((data) => {
+    if (!data.configured) { $("accountUi").hidden = true; $("notSetUp").hidden = false; return; }
+    if (data.signedIn) finish(data.email);
+  }).catch(() => {});
+</script>
+</body>
+</html>
