@@ -28,7 +28,7 @@ jobs:
       - id: pick
         shell: bash
         run: |
-          mac='{"os":"macos-15","name":"mac-apple-silicon"},{"os":"macos-15-intel","name":"mac-intel"}'
+          mac='{"os":"macos-latest","name":"mac-apple-silicon"},{"os":"macos-15-intel","name":"mac-intel"}'
           win='{"os":"windows-latest","name":"windows-x64"}'
           # Oldest supported Ubuntu runner, so the AppImage runs on older distros (glibc 2.35+).
           lin='{"os":"ubuntu-22.04","name":"linux-x86_64"}'
